@@ -1,0 +1,28 @@
+# 围谈 · TableChorus 开发约定
+
+先读本文件、README.md 和《多AI讨论组方案.md》。本仓库沿用 StashRat 的开发约定，集成分支按用户指定命名为 dev。只在当前工作区继续，不复制旧项目。Talk.html 是离线设计原型，不是运行入口。
+
+## 版本、分支与远端
+
+1. 开始前检查 git status -sb、git log -1 --oneline、远端地址和 dev 基线。远端有更新先核对。保留其他工作，禁止直接合回已清理的历史。开工记录使用场景、成功条件、数据风险、恢复方式和测试计划。修缺陷先复现，尽量补回归。
+2. 普通小改在 dev 完成。鉴权、删除、数据恢复、迁移、发布等高风险工作从干净 dev 建本地短分支，审查后优先快进合回。单人维护记录实际自查，多人协作获准后用 PR 记录风险、测试与回退。
+3. main 仅承载已授权的稳定版本。建仓基础提交后，禁止在 main 日常开发、直接推送、强推、删除或改写历史。常规仅推 dev 到同名远端分支，不推本地短分支。不得移动已发布标签。合并 main、打标签、打包、Release 各需明确授权和目标 SHA 的 Windows CI 通过，合并前重新核对远端并优先快进。新提交需重新验证。正式交付还需检查升级回退、附件版本、许可证、来源、摘要、解压自检和下载链接。
+4. 每个克隆执行 git config --local core.hooksPath .githooks，启用本地提交及推送保护。服务端目标为 main 需 PR、Windows 检查、禁止强推与删除。线上设置另需授权且须读回验证，不把本地钩子当服务端保护。不得因套餐限制更改可见性。
+5. VERSION 是唯一版本源，起点 0.1.0。每个常规用户可见修订用 python version.py --bump 增加 0.0.1，下一版为 0.1.1。纯文档、测试、内部维护不单独升版，中版本由用户指定。同步 CHANGELOG.md 未发布区、使用说明与待办。依赖变更同步锁文件、来源与开源声明，说明用途、兼容、体积、风险与许可证。
+
+## 实现索引与验收
+
+- 首选现有实现、原生能力和已有依赖，避免重复封装。先检查 web/、组件、工具、设计变量、包清单与锁文件。新增依赖先查官方文档与 LICENSE，不全局安装或顺带升级。新增公共能力及时维护此索引。
+- web/ui.js 的 ic、bt、av、scenery 与 web/style.css 变量供三视图复用，web/app.js 的 popup、panel、field 表单样式、modelPayload 和原生 dialog 负责互动。桌面 WebView2 与局域网浏览器复用原生 HTML、CSS 和 JS。运行时无 npm 依赖。
+- engine.py 管理规则和可见性。下发模型输入、网页、回放和导出先按席位过滤。providers.py 管理模型协议、列表和 Windows 凭据。server.py 管理 SQLite、调度、FastAPI 和局域网权限。main.py 负责桌面启动。保持原 Talk 数据目录和凭据引用兼容。
+- 分项修改、定向验证，推送前对最终快照做全量 Windows 回归。使用临时数据、合成内容和回环接口，不调用付费模型。运行 python -m pip check、python -m unittest discover -s tests -v、node --check web/app.js、node tests/browser.cjs 和 python main.py --smoke，Python 用本地 .venv。浏览器测试需要 Chrome 与 Playwright。交互改动验证触控、键盘、焦点、减少动效与窄屏。纯文档核对链接、版本与差异。build.ps1 仅在获准打包时执行。
+- 验证取消、撤权、掉线、恢复、重复提交、并发与失败处理。文件操作先预览，提交时重核身份与权限。数据库迁移仅在副本验证兼容、中断和回退。性能改动保留同机基线与样本量、P50/P95，不用放松权限、删测试来换速度。
+
+## 提交与 CI
+
+1. 仅按明确路径暂存。核对 git var GIT_AUTHOR_IDENT、git var GIT_COMMITTER_IDENT，使用 GitHub noreply，提交后再查。检查 git diff --cached --stat、git diff --cached --check、完整暂存差异、git ls-files -ci --exclude-standard 和 git check-ignore -v。运行 python scripts/check-repository.py，CI 用 --ci --base=<完整 SHA>。新分支无基线只查顶端。脚本不能替代人工审查。不得提交凭证、个人路径、数据库、日志、缓存、运行库、备份或临时产物。
+2. 每项独立提交，标题 type(scope): 动作和对象。可用 feat、fix、perf、test、docs、refactor、build、ci、chore。不兼容变更说明迁移和恢复。不为格式重写历史。
+3. 本地通过后日常推 dev，按仓库、分支、事件和精确 SHA 跟踪 GitHub Actions 与通知至结束。失败定位步骤和断言，真实缺陷新提交修复，仅在有偶发证据时原样重跑并报告初次失败。不得复用旧绿灯、跳过失败或放宽检查。CI 默认只读，外部 Action 固定到核实的完整提交。
+4. 每次小版本开发完成，待本次 Windows CI 全绿、远端与本机代码和运行文件一致后，自动重启本项目已运行的桌面实例。先核对启动路径与配置，正常退出再按原方式启动，验证旧进程退出及新窗口响应。不得强杀或重启其他项目。无实例、版本不一致、CI 未通过和纯文档改动不启动。不能安全重启时报告具体原因。
+5. 每月复查依赖告警、Actions 版本权限、间歇失败与遗漏测试。泄露先限制影响并吊销能撤销的凭证，私下记录范围。清理历史需要明确引用和授权，先离线备份、逐提交复核，再精确租约更新并重新克隆验证，另查服务端缓存与旧克隆。
+6. 最终回复先用简短步骤讲用户能感受到的变化、入口、双端差异和开启条件，再报版本、测试、CI、重启和未验证项。不得虚报独立评审或未经实测的效果。

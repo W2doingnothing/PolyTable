@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$remote_ref" != refs/heads/dev ] || [ "$local_ref" != refs/heads/dev ]; then
+        echo "TableChorus normal pushes must be dev -> dev. No main, tags or deletions." >&2
+        exit 1
+    fi
+    case "$remote_sha" in
+        0000000000000000000000000000000000000000) ;;
+        *) git merge-base --is-ancestor "$remote_sha" "$local_sha" || {
+               echo "Non-fast-forward push blocked." >&2
+               exit 1
+           } ;;
+    esac
+done
