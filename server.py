@@ -63,7 +63,8 @@ def runner(app, **kwargs):
 
 
 class Talk:
-    def __init__(self,folder):
+    def __init__(self,folder,restart=None):
+        self.restart=restart
         self.folder=Path(folder)
         self.folder.mkdir(exist_ok=True,parents=True)
         self.db=sqlite3.connect(self.folder/"talk.sqlite")
@@ -118,7 +119,7 @@ class Talk:
         if host:
             result.update(share=self.share,providers=providers.PRESETS,models=[{k:v for k,v in m.items() if k!="ref"} |
                           {"saved":bool(m.get("ref"))} for m in self.models.values()],
-                          presets=self.presets,active=self.active)
+                          presets=self.presets,active=self.active,can_restart=self.restart is not None)
         return result
 
     def model_for(self,r,i):
@@ -346,6 +347,11 @@ class Talk:
         host=access=="host"
         if not host:
             check(access=="player" and a in ("say","act","support") and d.get("id")==self.share["room"],"没有操作权限")
+        if a=="restart":
+            check(host and self.restart is not None,"仅桌面主机可重启")
+            self.restart()
+            self.restart=None
+            return {}
         if a in ("model","test","remove","preset","catalog"):
             return await self.settings(a,d)
         if a=="create":

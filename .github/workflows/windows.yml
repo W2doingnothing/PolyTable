@@ -48,3 +48,8 @@ jobs:
           node tests/browser.cjs
       - name: WebView2 desktop smoke
         run: .\.venv\Scripts\python.exe main.py --smoke
+      - name: Local EXE launcher smoke
+        run: |
+          .\scripts\build-local-launcher.ps1
+          $process = Start-Process -FilePath .\TableChorus.exe -ArgumentList '--smoke' -WindowStyle Hidden -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Local EXE smoke failed: $($process.ExitCode)" }

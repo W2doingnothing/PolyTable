@@ -14,8 +14,8 @@
 
 - 首选现有实现、原生能力和已有依赖，避免重复封装。先检查 web/、组件、工具、设计变量、包清单与锁文件。新增依赖先查官方文档与 LICENSE，不全局安装或顺带升级。新增公共能力及时维护此索引。
 - web/ui.js 的 ic、bt、av、scenery 与 web/style.css 变量供三视图复用，web/app.js 的 popup、panel、field 表单样式、modelPayload 和原生 dialog 负责互动。桌面 WebView2 与局域网浏览器复用原生 HTML、CSS 和 JS。运行时无 npm 依赖。
-- engine.py 管理规则和可见性。下发模型输入、网页、回放和导出先按席位过滤。providers.py 管理模型协议、列表和 Windows 凭据。server.py 管理 SQLite、调度、FastAPI 和局域网权限。main.py 负责桌面启动。保持原 Talk 数据目录和凭据引用兼容。
-- 分项修改、定向验证，推送前对最终快照做全量 Windows 回归。使用临时数据、合成内容和回环接口，不调用付费模型。运行 python -m pip check、python -m unittest discover -s tests -v、node --check web/app.js、node tests/browser.cjs 和 python main.py --smoke，Python 用本地 .venv。浏览器测试需要 Chrome 与 Playwright。交互改动验证触控、键盘、焦点、减少动效与窄屏。纯文档核对链接、版本与差异。build.ps1 仅在获准打包时执行。
+- engine.py 管理规则和可见性。下发模型输入、网页、回放和导出先按席位过滤。providers.py 管理模型协议、列表和 Windows 凭据。server.py 管理 SQLite、调度、FastAPI 和局域网权限。main.py 负责桌面启动，desktop.py 负责按安装路径和用户数据目录限定的 Windows 重启信号。scripts/build-local-launcher.ps1 与 local-launcher.cs 生成只加载现有源码的本地 EXE（可选桌面快捷方式）；本地开发启动器不同于正式打包，勿提交生成的 EXE 或运行时。保持原 Talk 数据目录和凭据引用兼容。
+- 分项修改、定向验证，推送前对最终快照做全量 Windows 回归。使用临时数据、合成内容和回环接口，不调用付费模型。运行 python -m pip check、python -m unittest discover -s tests -v、node --check web/app.js、node tests/browser.cjs 和 python main.py --smoke（本地 EXE 改动还须用快捷方式指向的 TableChorus.exe --smoke 验证），Python 用本地 .venv。浏览器测试需要 Chrome 与 Playwright。交互改动验证触控、键盘、焦点、减少动效与窄屏。纯文档核对链接、版本与差异。build.ps1 仅在获准打包时执行。
 - 验证取消、撤权、掉线、恢复、重复提交、并发与失败处理。文件操作先预览，提交时重核身份与权限。数据库迁移仅在副本验证兼容、中断和回退。性能改动保留同机基线与样本量、P50/P95，不用放松权限、删测试来换速度。
 
 ## 提交与 CI

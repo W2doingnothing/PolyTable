@@ -91,7 +91,7 @@ async function change(a,p={},close=true){
 }
 function header(){
  const tabs=['聊天工作台','观点对照','沉浸圆桌'].map((x,i)=>bt('layout:'+i,ic(['chat','cols','orbit'][i])+x,'',x,'aria-pressed="'+(i===layout)+'"')).join('')
- const items=host()?bt('models',ic('settings')+'<span>模型库</span>','textbtn','模型库')+bt('share',ic('people')+'<span>'+(data.share.room?'共享中':'局域网共享')+'</span>',data.share.room?'btn primary':'btn outline','局域网共享'):bt('logout',ic('back')+'退出','textbtn')
+ const items=host()?(data.can_restart?tool('restart','reset','重启围谈'):'')+bt('models',ic('settings')+'<span>模型库</span>','textbtn','模型库')+bt('share',ic('people')+'<span>'+(data.share.room?'共享中':'局域网共享')+'</span>',data.share.room?'btn primary':'btn outline','局域网共享'):bt('logout',ic('back')+'退出','textbtn')
  return `<header class="top"><div class="brand">${logo}围谈<small>TableChorus · v${esc(data.version)}</small></div><nav class="switch" aria-label="视图">${tabs}</nav><div class="tools row"><i id="net" class="led ${online?'':'offline'}" title="同步连接"></i>${items}</div></header>`
 }
 function menu(){
@@ -377,6 +377,12 @@ function move(n){
  cursor=n>=len||!len?null:Math.max(1,n)
  modal.close();render(true)
 }
+async function restartDesktop(){
+ await action('restart')
+ disconnect()
+ modal.close()
+ note('围谈正在重启…')
+}
 async function dispatch(key){
  const [a,arg]=key.split(':'),i=Number(arg||0)
  switch(a){
@@ -417,6 +423,13 @@ async function dispatch(key){
  case 'options':options();break
  case 'end':popup('提前结束','<p>将保存已有记录，不判定胜负。此操作不能撤销。</p>'+bt('finish','确认结束','btn primary'));break
  case 'finish':await change('end');break
+ case 'restart':
+  if(data.active||data.share?.room||draft.trim()){
+   popup('重启围谈？','<p>已提交的进度会保留。重启将中断当前请求、关闭共享并清空未发送的草稿，已发生的调用可能计费。</p><div class="spread">'+bt('close','取消','btn outline')+bt('restartNow','确认重启','btn primary')+'</div>')
+   break
+  }
+  await restartDesktop();break
+ case 'restartNow':await restartDesktop();break
  case 'share':await share();break
  case 'logout':disconnect();token='';login();break
  case 'auto':case 'step':case 'pause':case 'closeShare':await change(a);break

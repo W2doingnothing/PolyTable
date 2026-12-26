@@ -9,11 +9,12 @@ import sys
 import time
 import traceback
 from server import Talk, listener, runner, make_app
+import desktop
 from version import NAME, VERSION
 
 
-async def serve(folder,ready,stop):
-    talk=Talk(folder)
+async def serve(folder,ready,stop,restart=None):
+    talk=Talk(folder,restart=restart)
     sock=listener("127.0.0.1")
     origin="http://127.0.0.1:"+str(sock.getsockname()[1])
     server=runner(make_app(talk,False,origin))
@@ -37,9 +38,17 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--smoke",action="store_true")
     parser.add_argument("--test-server",action="store_true")
+    parser.add_argument("--restart",action="store_true",help="重启已运行的同一份围谈")
+    parser.add_argument("--wait-for",type=int,help=argparse.SUPPRESS)
     args=parser.parse_args()
+    if args.wait_for:
+        desktop.wait_for_exit(args.wait_for)
     test=args.smoke or args.test_server
     folder=Path(tempfile.mkdtemp(prefix="talk-check-")) if test else Path(os.environ["LOCALAPPDATA"])/"Talk"
+    if args.restart:
+        if not desktop.request_restart(folder):
+            raise SystemExit(2)
+        return
     folder.mkdir(exist_ok=True,parents=True)
     stop=threading.Event()
     if args.test_server:
@@ -54,13 +63,16 @@ def main():
             import ctypes
             ctypes.windll.user32.MessageBoxW(0,"围谈已在运行，请切回当前窗口。",NAME,64)
             return
+    restart=None if test else desktop.Restart(folder)
     import webview
     webview.settings["ALLOW_DOWNLOADS"]=True
     import queue
     address=queue.Queue()
+    finished=threading.Event()
     def backend():
         try:
-            asyncio.run(serve(folder,address.put,stop),loop_factory=asyncio.SelectorEventLoop)
+            asyncio.run(serve(folder,address.put,stop,restart.signal if restart else None),loop_factory=asyncio.SelectorEventLoop)
+            finished.set()
         except Exception as e:
             address.put(e)
     thread=threading.Thread(target=backend,daemon=True)
@@ -86,10 +98,18 @@ def main():
                         return
             finally:
                 win.destroy()
-        webview.start(smoke if args.smoke else None,gui="edgechromium",private_mode=True)
+        icon=desktop.ROOT/".runtime"/"TableChorus.ico"
+        webview.start(smoke if args.smoke else restart.watch,() if args.smoke else (win,stop),
+                      gui="edgechromium",private_mode=True,icon=str(icon) if icon.exists() else None)
     finally:
         stop.set()
-        thread.join(timeout=6)
+        thread.join(timeout=10)
+        if restart:
+            restart.close()
+    if restart and restart.requested:
+        if not finished.is_set():
+            raise RuntimeError("服务未正常关闭，已取消重启")
+        desktop.relaunch()
     if args.smoke:
         if not ok:
             raise RuntimeError("WebView2 未载入工作台")
@@ -106,5 +126,5 @@ if __name__=="__main__":
         else:
             import ctypes
             if "--smoke" not in sys.argv:
-                ctypes.windll.user32.MessageBoxW(0,"无法启动工作台，请检查 WebView2 运行环境。",NAME,16)
+                ctypes.windll.user32.MessageBoxW(0,"围谈启动或重启失败，请检查原窗口是否已退出以及 WebView2 运行环境。",NAME,16)
         sys.exit(1)
