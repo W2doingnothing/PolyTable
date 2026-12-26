@@ -107,6 +107,36 @@ def check_response(code):
     raise ValueError(f"模型接口 HTTP {code}，{hint}")
 
 
+# Do not show a provider's raw message: it may contain private request data.
+MAX_ERROR_BYTES = 16384
+SAFE_ERROR_PARAMS = frozenset(("max_tokens","max_completion_tokens","stream","stream_options","model","reasoning_effort"))
+SAFE_ERROR_CODES = frozenset(("unsupported_parameter","unsupported_value","model_not_found","invalid_request_error"))
+
+
+async def check_completion_response(res):
+    if res.status_code == 400:
+        try:
+            body = bytearray()
+            async for chunk in res.aiter_bytes(chunk_size=4096):
+                body.extend(chunk)
+                if len(body) > MAX_ERROR_BYTES:
+                    break
+            else:
+                value = json.loads(body)
+                error = value.get("error") if isinstance(value,dict) else None
+                if isinstance(error,dict):
+                    param,code = error.get("param"),error.get("code")
+                    fields = []
+                    if isinstance(code,str) and code in SAFE_ERROR_CODES:
+                        fields.append(code)
+                    if isinstance(param,str) and param in SAFE_ERROR_PARAMS:
+                        fields.append(param)
+                    if fields:
+                        raise ValueError("模型接口 HTTP 400，服务端拒绝请求："+ " / ".join(fields))
+        except (json.JSONDecodeError, UnicodeError, httpx.HTTPError):
+            pass
+    check_response(res.status_code)
+
 async def models(m,key=None):
     ollama=m["protocol"]=="ollama"
     base=m["url"].removesuffix("/chat/completions").removesuffix("/models")
@@ -144,7 +174,7 @@ async def request(m, messages, maximum, key=None):
     if ollama:
         data["options"]={"num_predict":maximum}
     else:
-        modern=m["protocol"]=="closeai" and m["model"].split("/")[-1].lower().startswith(("gpt-5","o1","o3","o4"))
+        modern=m["protocol"] in ("closeai","openai") and m["model"].split("/")[-1].lower().startswith(("gpt-5","gpt-6","o1","o3","o4"))
         data["max_completion_tokens" if modern else "max_tokens"]=maximum
         if m["protocol"]=="deepseek":
             data["thinking"]={"type":"enabled" if m.get("thinking") else "disabled"}
@@ -154,7 +184,7 @@ async def request(m, messages, maximum, key=None):
     usage = (None,None)
     async with httpx.AsyncClient(timeout=httpx.Timeout(90,connect=12),trust_env=False,verify=tls_context()) as client:
         async with client.stream("POST",url,json=data,headers=headers) as res:
-            check_response(res.status_code)
+            await check_completion_response(res)
             async def chunks():
                 if not m["stream"]:
                     yield json.loads(await res.aread())

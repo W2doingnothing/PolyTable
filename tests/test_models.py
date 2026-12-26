@@ -38,6 +38,8 @@ class Integration(unittest.IsolatedAsyncioTestCase):
 
     def respond(self,req):
         self.requests.append(req)
+        if req.url.host=="bad-parameter.example":
+            return httpx.Response(400,json={"error":{"code":"unsupported_parameter","param":"max_tokens","message":"private provider payload"}})
         if req.url.host=="locked.example":
             return httpx.Response(403,json={"error":"secret response"})
         if req.url.host=="plain.example":
@@ -72,6 +74,30 @@ class Integration(unittest.IsolatedAsyncioTestCase):
         await self.app.command("host",dict(action="remove",label=first))
         await self.app.command("host",dict(action="remove",label=second))
         self.assertFalse(self.vault)
+
+    async def test_modern_openai_token_parameter_for_direct_and_relay(self):
+        # Modern GPT and reasoning models reject the legacy max_tokens parameter.
+        for protocol in ("openai", "closeai"):
+            for model in ("gpt-6.3-astra", "gpt-6-luna", "openai/gpt-6.1-terra", "gpt-5.5", "o3"):
+                with self.subTest(protocol=protocol, model=model):
+                    config=providers.config(dict(self.profile, protocol=protocol, model=model))
+                    reply,usage=await providers.request(config,[],512,key="test")
+                    self.assertEqual((reply,usage),("ok",(2,3)))
+                    body=json.loads(self.requests[-1].content)
+                    self.assertEqual(body.get("max_completion_tokens"),512)
+                    self.assertNotIn("max_tokens",body)
+            # Preserve the legacy parameter for other providers behind the relay.
+            config=providers.config(dict(self.profile,protocol=protocol,model="gemini-4-hydrogen"))
+            await providers.request(config,[],512,key="test")
+            body=json.loads(self.requests[-1].content)
+            self.assertEqual(body.get("max_tokens"),512)
+            self.assertNotIn("max_completion_tokens",body)
+
+    async def test_http_400_reports_safe_parameter_hint_without_provider_text(self):
+        model=providers.config(dict(self.profile,url="https://bad-parameter.example/v1",model="gpt-6.3-astra"))
+        with self.assertRaisesRegex(ValueError,r"HTTP 400.*max_tokens") as err:
+            await providers.request(model,[],512,key="test")
+        self.assertNotIn("private provider payload",str(err.exception))
 
     async def test_deepseek_direct(self):
         m=providers.config(dict(self.profile,protocol="deepseek",url="https://api.deepseek.com",model="deepseek-flash"))
