@@ -1,0 +1,504 @@
+'use strict'
+const modes=['chat','debate','wolf'], names=['自由讨论','主题辩论','狼人杀'], icons=['chat','swords','moon']
+const tokenKey='talk-session'
+let token=location.hash.slice(1)||sessionStorage.getItem(tokenKey)||''
+history.replaceState(null,'','/')
+let data={},room=null,view='self',layout=0,noticeTimer,rev=-1,ws,again,requestId=0,draft='',sending=false
+let cursor=null,roomId='',clientId=0,online=false
+const host=()=>data.access==='host'
+const kind=m=>modes.indexOf(m)
+const face=(s,n=38)=>av(s.avatar,n)
+const textbtn=(act,icon,label)=>bt(act,ic(icon,16)+label,'textbtn')
+const opt=(id,label,on=false)=>`<option value="${esc(id)}" ${on?'selected':''}>${esc(label)}</option>`
+const input=(label,key,value='',attrs='')=>`<label>${label}<input class="field" name="${key}" value="${esc(value)}" ${attrs}></label>`
+const select=(label,key,options)=>`<label>${label}<select class="field" name="${key}">${options}</select></label>`
+const submit=(label,cls='primary')=>`<button class="btn ${cls}" type="submit">${label}</button>`
+const panel=(id,body)=>`<form id="${id}">${body}<div class="alert" role="alert"></div></form>`
+const roomModels=()=>room?.setup?.seats.map(s=>s.model)||[]
+const modelOptions=(key,person=true)=>opt('demo','离线演练',key==='demo')+(person?opt('human','真人操作',key==='human'):'')+data.models.map(m=>opt(m.label,m.label,key===m.label)).join('')
+function popup(title,body,wide=false){
+ modal.className=wide?'large':''
+ modal.innerHTML=`<div class="modalhead spread"><h2 id="modalTitle">${title}</h2>${tool('close','x','关闭')}</div><div class="body">${body}</div>`
+ if(!modal.open)modal.showModal()
+ modal.scrollTop=0
+}
+function problem(message){
+ let alert=$('dialog[open] .alert')||$('#login .alert')
+ if(alert){alert.textContent=message;alert.scrollIntoView({block:'nearest'})}
+ else if(modal.open){modal.querySelector('.body').insertAdjacentHTML('beforeend',`<p class="alert" role="alert">${esc(message)}</p>`);modal.scrollTop=modal.scrollHeight}
+ else note(message)
+}
+function login(message=''){
+ modal.close();sessionStorage.removeItem(tokenKey)
+ data={};room=null;draft='';roomId='';rev=-1;cursor=null;view='self'
+ document.body.dataset.v=0
+ app.innerHTML=`<main class="login center"><section><div class="brand">${logo}围谈</div><h1>加入共享房间</h1><p>在电脑的「局域网共享」中查看本次访问口令。</p>${panel('login',input('访问口令','token','','type="password" required autocomplete="off"')+submit('进入房间','primary wide'))}</section></main>`
+ if(message)problem(message)
+}
+async function api(path,payload){
+ const res=await fetch('/api/'+path,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined})
+ const value=await res.json()
+ if(!res.ok){if(res.status===401)throw Error('口令无效或共享已结束');throw Error(value.detail||'操作失败')}
+ return value
+}
+function disconnect(){
+ clientId++;clearTimeout(again);if(ws)ws.close();ws=null;online=false
+}
+async function sync(fresh=false){
+ const serial=++requestId
+ const d=await api('state?room='+encodeURIComponent(roomId)+'&view='+encodeURIComponent(view))
+ if(serial!==requestId)return
+ const changed=room?.id!==d.room?.id
+ if(changed){cursor=null;draft='';layout=kind(d.room?.mode);if(layout<0)layout=0}
+ data=d;room=d.room;rev=d.rev;roomId=room?.id||''
+ render(changed||fresh)
+}
+async function connect(){
+ disconnect()
+ if(!token)return login()
+ const id=clientId
+ try{
+  await sync()
+  if(id!==clientId)return
+  sessionStorage.setItem(tokenKey,token)
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/events')
+  ws.onopen=()=>{if(id===clientId)ws.send(token)}
+  ws.onmessage=async e=>{
+   if(id!==clientId)return
+   online=true
+   if($('#net'))$('#net').className='led'
+   if(JSON.parse(e.data).rev!==rev)try{await sync()}catch{ws.close()}
+  }
+  ws.onclose=e=>{
+   if(id!==clientId)return
+   if(e.code===4001){token='';return login('房主已关闭共享')}
+   if($('#net'))$('#net').className='led offline'
+   again=setTimeout(connect,1600)
+  }
+ }catch(e){
+  if(e.message.includes('口令')){token='';return login(e.message)}
+  login('暂时无法连接主机，正在重试…');again=setTimeout(connect,2500)
+ }
+}
+const action=(action,values={})=>api('do',{action,id:roomId,view,step:room?.step,...values})
+async function change(a,p={},close=true){
+ const out=await action(a,p)
+ if(close)modal.close()
+ if(out.id){roomId=out.id;view='self'}
+ cursor=null
+ await sync()
+ if(out.message)note(out.message)
+}
+function header(){
+ const tabs=['聊天工作台','观点对照','沉浸圆桌'].map((x,i)=>bt('layout:'+i,ic(['chat','cols','orbit'][i])+x,'',x,'aria-pressed="'+(i===layout)+'"')).join('')
+ const items=host()?bt('models',ic('settings')+'<span>模型库</span>','textbtn','模型库')+bt('share',ic('people')+'<span>'+(data.share.room?'共享中':'局域网共享')+'</span>',data.share.room?'btn primary':'btn outline','局域网共享'):bt('logout',ic('back')+'退出','textbtn')
+ return `<header class="top"><div class="brand">${logo}围谈<small>TableChorus · v${esc(data.version)}</small></div><nav class="switch" aria-label="视图">${tabs}</nav><div class="tools row"><i id="net" class="led ${online?'':'offline'}" title="同步连接"></i>${items}</div></header>`
+}
+function menu(){
+ const row=r=>bt('room:'+r.id,ic(icons[kind(r.mode)])+'<span class="cut">'+esc(r.title)+'</span>','room '+(r.id===roomId?'active':''))
+ return `<div class="roomtop row">${bt('new',ic('plus')+'新建讨论','btn fill primary')}${tool('search','search','搜索房间','outline')}</div><div class="scroll fill"><h3>我的房间</h3>${data.rooms.filter(r=>!r.done).map(row).join('')||'<p class="muted label">还没有正在进行的讨论</p>'}<h3>历史记录</h3>${data.rooms.filter(r=>r.done).map(row).join('')}</div>`
+}
+function sidebar(){
+ return `<aside class="rooms col">${host()?menu():'<h2>共享房间</h2><p class="room cut">'+esc(room.title)+'</p><div class="fill"></div>'}<div class="footuser row">${av(-1,36)}<div class="fill"><b>${host()?'本地房主':data.access==='player'?'参与者':'旁观者'}</b><div class="small">${host()?'本机存档':'局域网连接'}</div></div>${host()?tool('models','settings','模型库'):''}</div></aside>`
+}
+function welcome(){
+ const choices=['多位成员轮流发言，随时插话或点名。','双方独立立论、质询、答辩，由裁判评分。','六人入座，体验夜间行动与秘密投票。']
+ return `<main class="scene a welcome">${sidebar()}<section class="onboard scroll"><div class="hero">${day}<div class="row"><span class="badge">${ic('spark')} TableChorus</span></div><h1>今天想聊些什么？</h1></div><div class="welcomeBody"><h2>选择一种玩法</h2>${names.map((n,i)=>bt('new:'+i,ic(icons[i],23)+`<span class="fill"><b>${n}</b><small>${choices[i]}</small></span>`+ic('arrow'),'choice')).join('')}<p class="muted">可以先用内置脚本免费演练。想让真实 AI 参与，请先在模型库添加连接。</p>${bt('models',ic('plus')+'添加模型','btn outline')}</div></section></main>`
+}
+function switcher(){
+ return (host()?textbtn('rooms','list','房间'):'')+textbtn('details','people','成员')+
+ (room.reveal?textbtn('view','eye',room.god?'全知':view==='self'?'公开':'席位'):'')
+}
+const lines=()=>cursor===null?room.events:room.events.slice(0,cursor)
+function author(i){
+ if(i<0)return ({'-1':'法官','-2':'房主','-3':'参与者'})[i]
+ const s=room.seats[i]
+ return (room.mode==='wolf'?(i+1)+' 号 · ':room.mode==='debate'?['正方 · ','反方 · ','裁判 · '][i]:'')+s.name
+}
+function modelTag(i){
+ if(i<0)return ''
+ const s=room.seats[i],id=roomModels()[i],m=members[s.avatar]
+ const label=s.human?'真人':s.demo?'演练':id||'AI'
+ return `<span class="model cut" style="--mc:${m[4]};--mb:${m[5]}">${esc(label)}</span>`
+}
+function message(e){
+ const i=e.seat
+ if(i===-1)return `<div class="announcement ${e.private?'secret':''}">${esc(e.text)}</div>`
+ const s=room.seats[i]
+ return `<article class="msg ${i<0?'own':''}">${s?bt('person:'+i,face(s,42),'personbtn','查看成员'):av(-1,34)}<div class="fill"><div class="row meta"><b class="cut">${esc(author(i))}</b>${modelTag(i)}<time>#${e.id} · ${e.time}</time>${s&&room.mayChat?tool('mention:'+i,'reply','点名回应','reply'):''}</div><p>${e.private?'<strong>私密 · </strong>':''}${esc(e.text)}</p></div></article>`
+}
+function transcript(){
+ let last=''
+ return lines().map(e=>{
+  const sep=last!==e.phase?`<div class="break">${esc(e.phase)}</div>`:''
+  last=e.phase
+  return sep+message(e)
+ }).join('')||`<div class="empty">${ic(icons[kind(room.mode)],30)}<b>${room.phase}</b><span>${data.running?'正在等待回复…':host()?'点击「开始」自动推进，或单步查看每次行动。':'请等待房主开始。'}</span></div>`
+}
+function historyBar(){
+ const n=room.events.length
+ if(!n)return ''
+ return `<div class="row history">${tool('prev','prev','上一条')}<input aria-label="回放进度" type="range" min="1" max="${n}" value="${cursor??n}">${tool('next','next','下一条')}${bt('live',cursor===null?'最新':cursor+' / '+n,'textbtn','返回最新')}</div>`
+}
+function play(){
+ if(cursor!==null)return bt('live',ic('arrow')+'返回最新','btn primary')
+ if(room.result)return host()?bt('again',ic('reset')+'再来一局','btn outline'):''
+ if(room.task&&!room.error)return bt('act',ic('hand')+'轮到你了','btn primary')
+ if(!host())return '<span class="small">'+(data.running?'进行中':'等待房主')+'</span>'
+ if(data.active&&data.active!==room.id)return bt('room:'+data.active,'查看运行中的房间','btn outline')
+ if(data.running)return bt('pause',ic('pause')+'暂停','btn primary')
+ return `<div class="row play">${bt('auto',ic('play',14)+(room.error?'重试':room.order==='manual'&&room.mode==='chat'?'下一位':room.calls?'继续':'开始'),'btn primary')}${tool('step','next','单步推进','outline')}</div>`
+}
+function status(){
+ if(cursor!==null)return '回放 · '+lines().at(-1)?.phase
+ return room.result||room.phase+(data.running?' · 进行中':room.task?' · 等待行动':'')
+}
+function errorBox(){
+ return room.error?bt('repair',ic('info')+'<span class="cut">'+esc(room.error)+'</span>','alert errorbox wide','处理异常'):''
+}
+function details(){
+ return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div><div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${s.role||''} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
+ <div class="rule"></div><div class="controls"><div class="spread"><h2>${esc(cursor===null&&!room.result?room.phase:status())}</h2>${host()&&!room.result?tool('options','settings','房间设置'):''}</div>${errorBox()}${play()}${historyBar()}${textbtn('export','note','导出当前记录')}</div>
+ ${host()?`<div class="footstats"><div class="cost spread"><div><small>调用 · ${room.tokens.toLocaleString()} tokens</small><strong>${room.calls} / ${room.limit}</strong></div><div><small>已知费用</small><strong>${room.unknown?'部分未知':'¥ '+room.cost.toFixed(4)}</strong></div></div></div>`:''}`
+}
+function composer(){
+ return `<div class="composer"><textarea maxlength="1500" aria-label="输入发言" placeholder="说点什么，或输入 @ 点名…">${esc(draft)}</textarea><div class="spread">${textbtn('at','at','点名')}<div class="row"><span class="small">Enter 发送</span>${bt('send','发送'+ic('send',15),'btn primary send')}</div></div></div>`
+}
+function chat(){
+ const idx=kind(room.mode)
+ return `<main class="scene a">${sidebar()}<section class="chat"><div class="spread mobilebar"><div class="row">${switcher()}</div>${play()}</div>
+ <div class="hero">${day}<div class="row"><span class="badge">${ic(icons[idx],15)}${names[idx]}</span><i class="sep"></i>${esc(status())}</div><h1>${esc(room.title)}</h1></div>
+ <div class="stream scroll">${transcript()}</div>${room.mayChat&&cursor===null?composer():''}</section><aside class="inspector">${details()}</aside></main>`
+}
+function compare(){
+ const debate=room.mode==='debate',mid=Math.ceil(room.seats.length/2)
+ const cols=[0,1].map(k=>{
+  const voted=room.myVote===k
+  const vote=debate?(data.access==='watch'?'<span>支持 '+room.support[k]+'</span>':bt('support:'+k,ic(voted?'check':'hand',15)+(voted?'已支持 ':'支持 ')+room.support[k],'vote '+(voted?'chosen':''),'支持该方，支持票不影响裁决','aria-pressed="'+voted+'"')):''
+  const items=lines().filter(e=>e.seat>=0&&(debate?e.seat===k:Number(e.seat>=mid)===k))
+  return `<section class="side"><div class="sidehead">${emblem(k)}<div><div class="micro">${items.length} 条发言</div><h2>${debate?['正方','反方'][k]:['前 '+mid+' 席','后 '+(room.seats.length-mid)+' 席'][k]}</h2></div>${vote}</div>${items.map(e=>`<div class="claim"><small>${esc(e.phase)}</small>${message(e)}</div>`).join('')||'<div class="claim muted">等待发言…</div>'}</section>`
+ }).join('')
+ const rest=lines().filter(e=>e.seat<0||debate&&e.seat===2)
+ return `<main class="scene b"><div class="bbar spread wrap"><div class="row">${switcher()}</div>${textbtn('log','list','时间线')}</div>
+ <div class="sheet scroll"><div class="wrap"><div class="mast"><div class="kicker"><i></i>${esc(status())}<i></i></div><h1>${esc(room.title)}</h1></div><div class="split">${cols}</div><div class="conclusion">${rest.map(message).join('')}</div></div></div>
+ <div class="bfoot"><div class="wrap spread">${historyBar()||'<span></span>'}${play()}${room.mayChat?textbtn('write','chat','插话'):textbtn('details','settings','控制')}</div>${errorBox()}</div></main>`
+}
+function stage(){
+ const positions={2:[[7,50],[93,50]],3:[[10,25],[90,25],[50,100]],4:[[17,13],[83,13],[83,87],[17,87]],5:[[50,0],[95,35],[82,87],[18,87],[5,35]],6:[[50,0],[94,28],[94,72],[50,100],[6,72],[6,28]]}
+ const n=room.seats.length,e=lines().at(-1)
+ const seats=room.seats.map((s,i)=>{
+  const [x,y]=positions[n][i]
+  const alive=cursor===null?s.alive:e?.alive?.includes(i)
+  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','','查看成员')}<div class="nameplate cut">${alive?esc(s.name):'出局'}${s.role?' · '+s.role:''}</div></div>`
+ }).join('')
+ return `<main class="scene c"><section class="theatre"><div class="night">${night}</div><div class="stagebar spread"><div class="fill"><div class="row">${switcher()}</div><h1>${esc(room.title)}</h1></div>${bt('log',ic('list')+'记录','btn glass')}</div>
+ <div class="orbitspace"><div class="orbit ${n===6?'six':''} seats${n}">${seats}<div class="quote ${data.running?'playing':''}"><div class="wave">${[6,12,9,18,12,21,15,8,14,10,5].map((h,j)=>`<i style="--h:${h}px;--d:-${j*.23}s"></i>`).join('')}</div><b class="gold">${e?esc(author(e.seat)):'准备就绪'}</b><p>${esc(e?.text||'开始后将在这里显示发言')}</p><span class="small">${esc(status())}</span></div></div></div>
+ <div class="deck center">${tool('prev','prev','上一条')}${play()}${tool('next','next','下一条')}${room.mayChat?textbtn('write','chat','插话'):tool('details','settings','控制')}</div></section>
+ <aside class="log"><div class="spread loghead"><h2>发言记录</h2>${textbtn('details','people','成员与控制')}</div>${errorBox()}<div class="scroll stream">${transcript()}</div>${room.mayChat?composer():''}</aside></main>`
+}
+function render(fresh=false){
+ const old=$('.stream,.sheet'),focus=document.activeElement
+ const name=focus?.dataset?.act,selection=focus?.selectionStart,typing=focus?.tagName==='TEXTAREA'&&!modal.open
+ const bottom=!old||old.scrollTop+old.clientHeight>=old.scrollHeight-32
+ document.body.dataset.v=room?layout:0
+ app.innerHTML=header()+(!room?welcome():[chat,compare,stage][layout]())
+ const el=$('.stream,.sheet')
+ if(el)el.scrollTop=fresh?(layout===1?0:el.scrollHeight):bottom?el.scrollHeight:old.scrollTop
+ if(typing&&$('main textarea')){const t=$('main textarea');t.focus();t.setSelectionRange(selection,selection)}
+ else if(name&&!modal.open)app.querySelector('[data-act="'+CSS.escape(name)+'"]')?.focus({preventScroll:true})
+}
+
+function models(index=-1,clone=false){
+ const source=data.models[index],editing=!!source&&!clone
+ const m=source||{protocol:'closeai',url:data.providers.closeai.url,stream:true}
+ const label=editing?m.label:''
+ popup('模型库',`<div class="models row">${bt('models','＋ 新连接','btn '+(editing?'outline':'primary'))}${data.models.map((o,j)=>bt('models:'+j,esc(o.label),'btn '+(j===index&&editing?'primary':'outline'))).join('')}</div>`+
+ panel('model',`<input type="hidden" name="source" value="${esc(source?.label||'')}">
+ <input type="hidden" name="editing" value="${editing?'yes':'no'}">
+ ${select('服务商','protocol',Object.entries(data.providers).map(([id,s])=>opt(id,s.name,id===m.protocol)).join(''))}
+ ${input('接口地址','url',m.url,'type="url" required maxlength="500"')}
+ ${input('API Key · 仅保存在本机 Windows 凭据管理器','secret','','type="password" autocomplete="off" placeholder="'+(m.saved?(clone?'留空可沿用「'+esc(m.label)+'」的密钥':'已保存，留空沿用'):'填写所选平台的调用密钥')+'"')}
+ <div class="spread catalog-bar">${bt('catalog',ic('list')+'获取模型','btn outline')}<span class="small" id="providerTip"></span></div>
+ <div id="catalog" hidden><input class="field" type="search" name="filter" aria-label="搜索模型" placeholder="搜索模型名称，例如 gpt、claude、gemini">
+ <div class="catalog-scroll" role="group" aria-label="接口返回的模型"></div><div class="small" id="selection" aria-live="polite"></div></div>
+ <div class="pair">${input('模型 ID','model',editing?m.model:'','required maxlength="180" placeholder="从列表选取或手动输入"')}${input('席位中显示的名称','label',label,'required maxlength="48" '+(editing?'readonly':'placeholder="自动生成，可修改"'))}</div>
+ <details><summary>计费与请求选项</summary>
+ <div class="pair">${input('输入单价 · 元 / 百万 token','input_price',clone?'':m.input_price??'','type="number" min="0" step="any"')}${input('输出单价 · 元 / 百万 token','output_price',clone?'':m.output_price??'','type="number" min="0" step="any"')}</div>
+ <label><input name="stream" type="checkbox" ${m.stream?'checked':''}> 流式接收</label> <label id="thinking"><input name="thinking" type="checkbox" ${m.thinking?'checked':''}> DeepSeek 思考模式</label> ${editing&&m.saved?'<label><input type="checkbox" name="clear"> 清除旧密钥</label>':''}
+ <p class="small">多选时单价统一应用，可保存后逐项修改。思考模式可能需要更高的输出上限。兼容服务不支持用量流时请取消流式接收。</p></details>
+ <p class="small">获取列表不发起对话。测试只调用当前模型 ID，可能计费。保存后在新建房间时给不同席位选择模型。</p>
+ ${editing?bt('clone:'+index,'用此连接添加其他模型','btn outline wide'):''}
+ <div class="spread catalog-actions">${editing?bt('remove:'+index,'删除','textbtn'):'<span></span>'}<div class="row">${bt('test','测试连接','btn outline')}${submit('保存模型')}</div></div>`),true)
+ const form=$('#model')
+ form.chosen=new Set()
+ configureProvider(form,false)
+}
+function configureProvider(form,reset){
+ const el=form.elements,kind=el.protocol.value,pre=data.providers[kind]
+ if(reset){
+  el.source.value='';el.secret.value='';el.secret.placeholder='填写此平台的调用密钥'
+  el.url.value=pre.url;el.model.value=pre.model||''
+  el.input_price.value='';el.output_price.value=''
+  el.thinking.checked=false
+  if(!el.label.readOnly){el.label.value='';form.manualName=false}
+  clearCatalog(form)
+ }
+ el.url.readOnly=kind==='deepseek'
+ $('#thinking').hidden=kind!=='deepseek'
+ $('#providerTip').textContent={
+  closeai:'使用 CloseAI 调用密钥。选择支持 Chat Completions 的模型，可多选。',
+  deepseek:'直连 DeepSeek。默认使用非思考模式，模型可从列表更新。',
+  openai:'填入兼容接口的基址。列表不可用时，可手动输入模型 ID。',
+  ollama:'读取本机已下载的模型，无需填写密钥。'
+ }[kind]
+ labelFor(form)
+}
+function clearCatalog(form){
+ form.chosen.clear()
+ $('#catalog').hidden=true
+ $('.catalog-scroll').replaceChildren()
+ form.querySelector('[type=submit]').textContent='保存模型'
+}
+function labelFor(form){
+ const el=form.elements
+ if(!el.label.readOnly&&!form.manualName){
+  const prefix=({deepseek:'DeepSeek',closeai:'CloseAI',openai:'兼容接口',ollama:'Ollama'})[el.protocol.value]
+  el.label.value=el.model.value?(prefix+' · '+el.model.value.trim()).slice(0,48):''
+ }
+}
+function listChoices(form){
+ const filter=form.elements.filter.value.toLowerCase().trim()
+ const el=$('.catalog-scroll')
+ let count=0
+ for(const line of el.children){
+  line.hidden=!line.textContent.toLowerCase().includes(filter)
+  if(!line.hidden)count++
+ }
+ const n=form.chosen.size
+ $('#selection').textContent=`匹配 ${count} 项 · 已选 ${n} 项${form.elements.label.readOnly?' · 编辑时单选':' · 每个 ID 独立保存'}`
+ form.querySelector('[type=submit]').textContent=n>1?'保存 '+n+' 个模型':'保存模型'
+}
+function choose(form,item){
+ const el=form.elements
+ if(el.label.readOnly)form.chosen.clear()
+ if(item.checked)form.chosen.add(item.value)
+ else form.chosen.delete(item.value)
+ el.model.value=Array.from(form.chosen)[0]||''
+ labelFor(form)
+ listChoices(form)
+}
+async function fetchModels(){
+ const form=$('#model'),el=form.elements
+ if(!el.url.reportValidity())return
+ const payload=modelPayload(form)
+ const status=$('#model .alert')
+ status.textContent='正在读取模型列表…'
+ clearCatalog(form)
+ const {ids}=await action('catalog',payload)
+ if(form!==$('#model')||el.url.value!==payload.model.url||el.protocol.value!==payload.model.protocol||el.secret.value!==payload.secret)return
+ status.textContent=''
+ $('#catalog').hidden=false
+ el.filter.value=''
+ const type=el.label.readOnly?'radio':'checkbox'
+ $('.catalog-scroll').innerHTML=ids.map(id=>`<label><input name="choice" type="${type}" value="${esc(id)}"> <span>${esc(id)}</span></label>`).join('')
+ listChoices(form)
+ el.filter.focus()
+}
+const defaults=['独立软件该买断还是订阅？','每周工作四天能提高效率吗？','迷雾森林 · 六人狼人杀']
+const number=(label,key,v,min,max,step=1)=>input(label,key,v,`type="number" min="${min}" max="${max}" step="${step}" required`)
+function limits(o){return `<div class="pair">${number('调用上限（含重试）','limit',o.limit??60,1,500)}${number('费用阈值（元，0 为关闭）','budget',o.budget??0,0,100000,'any')}</div>`}
+function newRoom(k=0,o={}){
+ const debate=k===1,wolf=k===2,n=wolf?6:debate?3:o.seats?.length||4
+ const cards=members.map((m,i)=>{
+  const s=o.seats?.[i]||{name:m[0],avatar:i,persona:m[6],model:'demo'}
+  const presets=data.presets.map((p,j)=>opt(j,p.name)).join('')
+  return `<fieldset class="seatForm" data-i="${i}" ${i>=n?'hidden disabled':''}><div class="row">${face(s,32)}<b>${debate?['正方','反方','裁判'][i]:i+1+' 号'}</b>
+  <input class="field fill" name="name${i}" required maxlength="20" aria-label="成员昵称" value="${esc(s.name)}">
+  <select name="m${i}" class="field" aria-label="选择模型">${modelOptions(s.model,k!==0)}</select></div>
+  <details><summary>人设与预设</summary>${select('头像','avatar'+i,members.map((z,j)=>opt(j,z[0],j===s.avatar)).join(''))}
+  <label>角色说明<textarea name="p${i}" maxlength="600" class="field">${esc(s.persona)}</textarea></label><div class="spread"><select aria-label="载入成员预设" name="preset${i}" class="field">${opt('','选择已有预设')+presets}</select>${bt('saveSeat:'+i,'保存为预设','btn outline')}</div></details></fieldset>`
+ }).join('')
+ popup('新建房间',`<div class="row models">${names.map((x,j)=>bt('new:'+j,x,'btn '+(j===k?'primary':'outline'))).join('')}</div>`+
+ panel('create',`<input type="hidden" name="mode" value="${modes[k]}">${input(k===2?'房间名':'话题','title',o.title||defaults[k],'required maxlength="120"')}
+ ${!k?`<div class="triple">${number('人数','count',n,2,6)}${number('轮数','rounds',o.rounds||3,1,20)}${select('顺序','order',['round','free','manual'].map((v,j)=>opt(v,['轮流发言','自由接话','单步点名'][j],o.order===v)).join(''))}</div><label><input type="checkbox" name="blind" ${o.blind?'checked':''}> 首轮盲答，收齐后一起展示</label>`:''}
+ <p class="small">${k===1?'两位辩手和一位裁判，最多一席真人。':wolf?'两狼、一位预言家和三位平民。最多一席真人，身份随机分配。':'在讨论中可随时插话。'} 离线演练使用固定脚本。真实模型将收到本席可见的内容。</p>
+ ${cards}<details><summary>预算与输出限制</summary>${limits(o)}${number('单次最大输出 token','output',o.output??800,128,8192)}<label><input name="local" type="checkbox" ${o.local?'checked':''}> 仅允许本机模型</label></details>
+ <p class="small" id="estimate"></p>${submit('创建房间','primary wide')}`),true)
+ estimate()
+}
+function seatValue(f,i){return {name:f.get('name'+i),model:f.get('m'+i),avatar:+f.get('avatar'+i),persona:f.get('p'+i)}}
+function estimate(){
+ const form=$('#create')
+ if(!form)return
+ const f=new FormData(form),k=kind(f.get('mode')),n=k===1?3:k===2?6:Math.max(2,Math.min(6,Math.floor(+f.get('count'))))
+ form.querySelectorAll('fieldset').forEach((e,i)=>e.hidden=e.disabled=i>=n)
+ const used=data.models.filter(m=>Array.from(form.querySelectorAll('fieldset:not([disabled]) select[name^="m"]')).some(x=>x.value===m.label))
+ $('#estimate').textContent=(k===2?'首轮约 13 次行动，平票与后续轮次另计':k===1?'共 9 次行动，含评分':'预计 '+(n*Number(f.get('rounds'))+1)+' 次行动，含总结')+'。'+(used.length?'模型服务　'+used.map(m=>new URL(m.url).hostname).join('、'):'未选择外部服务。')
+}
+async function share(){
+ const s=data.share
+ if(s.room){
+  popup('局域网共享',`<h3>${esc(data.rooms.find(r=>r.id===s.room)?.title)}</h3><p>同一局域网浏览器打开</p><code>${esc(s.url)}</code>
+  <p>旁观口令</p><code>${esc(s.watch)}</code><p>参与口令</p><code>${esc(s.player)}</code>
+  <p class="small">参与者与桌面共用同一个真人席位。请只把参与口令交给该玩家。关闭共享后两种口令立即作废。</p>
+  <details><summary>核对本次自签名证书 SHA-256 指纹</summary><code>${s.fingerprint}</code></details>${bt('closeShare','关闭共享','btn primary wide')}`)
+  return
+ }
+ if(!room)return note('请先创建房间')
+ const {ips}=await action('addresses')
+ popup('共享当前房间',panel('share',`<h3>${esc(room.title)}</h3><p>仅共享这一间房，网页不能管理模型或获取密钥。参与者可以插话或操作本局真人席位。请在可信网络使用。</p>
+ ${select('监听地址','ip',[...ips,'127.0.0.1'].map(ip=>opt(ip,ip+(ip==='127.0.0.1'?' · 仅本机测试':''))).join(''))}
+ <p class="small">浏览器可能提示自签名证书。先核对主机显示的证书指纹。退出桌面程序后共享停止。</p>${submit('开启共享','primary wide')}`))
+}
+function act(){
+ const t=room.task
+ if(!t)return note('当前没有待提交的操作')
+ const judge=room.stage==='judge'
+ const scores=['逻辑','回应','证据','表达']
+ const table=judge?[0,1].map(k=>`<h3>${k?'反方':'正方'}</h3>`+[40,30,20,10].map((max,i)=>`<div class="pair">${number(scores[i]+' / '+max,'s'+k+i,max,0,max)}${select('发言编号','r'+k+i,room.events.filter(e=>e.seat===k).map(e=>opt(e.id,'#'+e.id+' '+e.text.slice(0,18))).join(''))}</div>`).join('')).join(''):''
+ popup(esc(author(t.seat)),panel('act',`<input type="hidden" name="step" value="${t.step}"><p>${esc(t.label)}</p>${table}
+ ${t.targets.length?select('选择目标','target','<option value="">请选择</option>'+t.targets.map(n=>opt(n,author(n-1))).join('')):''}
+ <textarea name="text" aria-label="发言或说明" class="field" rows="4" maxlength="3000" ${t.targets.length?'placeholder="说明（可选）"':'required placeholder="填写发言或评分理由"'}></textarea>${submit('确认提交','primary wide')}`),judge)
+}
+function options(){
+ popup('房间设置',panel('limit',limits(room)+'<p class="small">费用阈值按已返回的用量检查，单次请求可能超出。未知用量会暂停已设置费用阈值的房间。</p>'+submit('保存限额'))+
+ (room.stage==='judge'?panel('judge',select('替换裁判','judge',modelOptions(roomModels()[2],false))+submit('更换裁判')):'')+
+ '<div class="rule"></div>'+bt('end','提前结束本局','btn outline wide'))
+}
+function write(prefix=''){
+ modal.close()
+ if(prefix)draft=draft.replace(/@$/,'')+prefix
+ if(!$('main textarea')?.offsetWidth)popup('加入讨论',composer())
+ const t=$(modal.open?'dialog textarea':'main textarea')
+ t.value=draft;t.focus();t.setSelectionRange(draft.length,draft.length)
+}
+function move(n){
+ const len=room.events.length
+ cursor=n>=len||!len?null:Math.max(1,n)
+ modal.close();render(true)
+}
+async function dispatch(key){
+ const [a,arg]=key.split(':'),i=Number(arg||0)
+ switch(a){
+ case 'support':await change('support',{side:room.myVote===i?-1:i});note('支持票仅表示偏好，不影响裁判评分');break
+ case 'layout':if(!room)return newRoom(i);layout=i;render(true);break
+ case 'room':modal.close();roomId=arg;view='self';await sync(true);break
+ case 'rooms':popup('房间',menu());break
+ case 'search':popup('查找房间',input('搜索','query')+'<div id="results"></div>');$('input[name=query]').dispatchEvent(new Event('input',{bubbles:true}));$('input[name=query]').focus();break
+ case 'new':newRoom(i);break
+ case 'again':newRoom(kind(room.mode),room.setup);break
+ case 'catalog':await fetchModels();break
+ case 'clone':models(i,true);break
+ case 'models':models(arg===undefined?-1:i);break
+ case 'saveSeat':await action('preset',{seat:seatValue(new FormData($('#create')),i)});await sync();modal.querySelectorAll('select[name^=preset]').forEach(s=>s.innerHTML=opt('','选择已有预设')+data.presets.map((p,j)=>opt(j,p.name)).join(''));modal.querySelector('[data-act="'+key+'"]').textContent='已保存';break
+ case 'remove':popup('删除模型','<p>删除 '+esc(data.models[i].label)+' 及其密钥？</p>'+bt('delete:'+i,'确认删除','btn primary'));break
+ case 'delete':await change('remove',{label:data.models[i].label});models();break
+ case 'test':if($('#model').reportValidity())await saveModel(true);break
+ case 'details':popup('成员与控制',details());break
+ case 'view':popup('选择视角',bt('as:self','公开','btn outline wide')+bt('as:all','全知','btn outline wide')+(room.replay?room.seats.map((s,j)=>bt('as:'+j,esc(author(j)),'btn outline wide')).join(''):''));break
+ case 'as':view=arg;modal.close();cursor=null;await sync(true);break
+ case 'log':popup('发言记录',transcript());modal.scrollTop=modal.scrollHeight;break
+ case 'person':{
+  const s=room.seats[i]
+  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div><p>${esc(s.role||room.setup?.seats[i].persona||'')}</p>${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
+ case 'write':write();break
+ case 'at':popup('点名',room.seats.map((s,j)=>bt('mention:'+j,face(s,30)+esc(s.name),'who')).join(''));break
+ case 'mention':write('@'+room.seats[i].name+' ');break
+ case 'send':if(!draft.trim())return;await change('say',{text:draft});draft='';render(true);break
+ case 'prev':move((cursor??room.events.length)-1);break
+ case 'next':move((cursor??room.events.length)+1);break
+ case 'live':move(room.events.length);break
+ case 'export':{
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([room.title+'\n\n'+lines().map(e=>'#'+e.id+' '+e.phase+' · '+author(e.seat)+'\n'+e.text).join('\n\n')],{type:'text/plain;charset=utf-8'}))
+  link.download='TableChorus-'+room.id+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);break}
+ case 'repair':popup('需要处理','<p>'+esc(room.error)+'</p>'+bt('options','调整设置','btn outline')+(room.task?bt('act','手动接管','btn primary'):'')+bt('step','重试','btn outline'));break
+ case 'act':act();break
+ case 'options':options();break
+ case 'end':popup('提前结束','<p>将保存已有记录，不判定胜负。此操作不能撤销。</p>'+bt('finish','确认结束','btn primary'));break
+ case 'finish':await change('end');break
+ case 'share':await share();break
+ case 'logout':disconnect();token='';login();break
+ case 'auto':case 'step':case 'pause':case 'closeShare':await change(a);break
+ case 'close':modal.close();break
+ }
+}
+
+function modelPayload(form){
+ const f=new FormData(form),price=k=>f.get(k)===''?null:+f.get(k)
+ const model={label:f.get('label').trim(),protocol:f.get('protocol'),url:f.get('url'),model:f.get('model').trim(),stream:f.has('stream'),thinking:f.has('thinking'),input_price:price('input_price'),output_price:price('output_price')}
+ return {model,source:f.get('source'),new:f.get('editing')==='no',extra:Array.from(form.chosen).slice(1),secret:f.get('secret'),clear:f.has('clear')}
+}
+async function saveModel(test){
+ const form=$('#model'),payload=modelPayload(form)
+ if(test)form.querySelector('.alert').textContent='正在测试 '+payload.model.model+'…'
+ const result=await action(test?'test':'model',payload)
+ if(test){form.querySelector('.alert').textContent=result.message;return}
+ modal.close();await sync();note('已保存 '+result.labels.length+' 个模型')
+}
+async function submitForm(form){
+ const f=new FormData(form)
+ switch(form.id){
+ case 'login':token=f.get('token').trim();await connect();break
+ case 'model':await saveModel(false);break
+ case 'create':{
+  const mode=f.get('mode')
+  const seats=Array.from(form.querySelectorAll('fieldset:not([disabled])'),(_,i)=>seatValue(f,i))
+  const setup={mode,seats,title:f.get('title'),order:f.get('order')||'round',blind:f.has('blind'),rounds:+f.get('rounds')||1,limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output'),local:f.has('local')}
+  await change('create',{setup});break}
+ case 'limit':await change('limit',{limit:+f.get('limit'),budget:+f.get('budget')});break
+ case 'judge':await change('judge',{model:f.get('judge')});break
+ case 'share':await change('share',{ip:f.get('ip')});await share();break
+ case 'act':{
+  const value={text:f.get('text')}
+  if(f.has('target'))value.target=+f.get('target')
+  const table=a=>[0,1].map(k=>[0,1,2,3].map(i=>+f.get(a+k+i)))
+  if(f.has('s00')){value.scores=table('s');value.refs=table('r')}
+  await change('act',{value,step:+f.get('step')});break}
+ }
+}
+async function run(job){
+ if(sending)return
+ sending=true
+ try{await job()}catch(e){problem(e.message)}finally{sending=false}
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]')
+ if(b)run(()=>dispatch(b.dataset.act))
+ else if(e.target.closest('.quote'))dispatch('log')
+})
+document.addEventListener('submit',e=>{e.preventDefault();run(()=>submitForm(e.target))})
+document.addEventListener('input',e=>{
+ const t=e.target
+ if(t.closest('.composer')&&t.tagName==='TEXTAREA'){draft=t.value;if(e.data==='@'&&!e.isComposing)dispatch('at')}
+ if(t.closest('#create'))estimate()
+ if(t.form?.id==='model'){
+  const f=t.form
+  if(t.name==='filter')listChoices(f)
+  if(t.name==='label')f.manualName=!!t.value
+  if(t.name==='model'){clearCatalog(f);labelFor(f)}
+  if(t.name==='url'||t.name==='secret'||t.name==='clear')clearCatalog(f)
+  if(t.name==='choice')choose(f,t)
+ }
+ if(t.name==='query')$('#results').innerHTML=data.rooms.filter(r=>r.title.includes(t.value)).map(r=>bt('room:'+r.id,esc(r.title),'room cut')).join('')||'未找到房间'
+})
+document.addEventListener('change',e=>{
+ const t=e.target
+ if(t.type==='range')move(+t.value)
+ if(t.name?.startsWith('avatar'))t.closest('fieldset').querySelector('.face').outerHTML=av(+t.value,32)
+ if(t.name==='protocol')configureProvider(t.form,true)
+ if(t.name?.startsWith('preset')&&t.value!==''){
+  const s=data.presets[+t.value],i=t.closest('fieldset').dataset.i
+  t.closest('fieldset').querySelector('.face').outerHTML=av(s.avatar,32)
+  for(const [key,v] of Object.entries({name:s.name,p:s.persona,avatar:s.avatar,m:s.model}))t.form.elements[key+i].value=v
+  estimate()
+ }
+})
+document.addEventListener('keydown',e=>{
+ if(e.target.name==='filter'&&e.key==='Enter'){e.preventDefault();return}
+ if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return
+ if(e.target.closest('.composer')&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();run(()=>dispatch('send'));return}
+ if(modal.open||e.target.matches('input,select,textarea')||!room)return
+ if(['1','2','3'].includes(e.key))dispatch('layout:'+(+e.key-1))
+})
+connect()

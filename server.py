@@ -1,0 +1,506 @@
+import asyncio
+import json
+import secrets
+import socket
+import sqlite3
+import time
+import ipaddress
+import ssl
+from pathlib import Path
+from contextlib import suppress
+from datetime import datetime, timedelta, timezone
+from fastapi import FastAPI, Request, WebSocket, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import ValidationError
+import httpx
+import uvicorn
+import engine as game
+from engine import check
+import providers
+from version import VERSION
+
+ROOT = Path(__file__).resolve().parent / "web"
+MAX_BODY = 65536
+MODEL_TIMEOUT = 140
+ORDER_DELAY = 1.1
+
+
+def addresses():
+    items = socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET)
+    return sorted({a[4][0] for a in items if ipaddress.ip_address(a[4][0]).is_private
+                   and not ipaddress.ip_address(a[4][0]).is_loopback})
+
+
+def certificate(folder, ip):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization as fmt
+    from cryptography.hazmat.primitives.asymmetric import ec
+    keyfile, crt = folder/"server.key",folder/"server.crt"
+    now=datetime.now(timezone.utc)
+    key=ec.generate_private_key(ec.SECP256R1())
+    name=x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,"TableChorus LAN")])
+    cert=(x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+          .serial_number(x509.random_serial_number()).not_valid_before(now-timedelta(minutes=5))
+          .not_valid_after(now+timedelta(days=7))
+          .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(ip))]),critical=False)
+          .sign(key,hashes.SHA256()))
+    keyfile.write_bytes(key.private_bytes(fmt.Encoding.PEM,fmt.PrivateFormat.PKCS8,fmt.NoEncryption()))
+    crt.write_bytes(cert.public_bytes(fmt.Encoding.PEM))
+    return dict(ssl_keyfile=str(keyfile),ssl_certfile=str(crt)),cert.fingerprint(hashes.SHA256()).hex(":")
+
+
+def listener(ip):
+    s=socket.socket()
+    s.bind((ip,0))
+    s.setblocking(False)
+    s.listen(64)
+    return s
+
+
+def runner(app, **kwargs):
+    return uvicorn.Server(uvicorn.Config(app,log_config=None,access_log=False,log_level="error",
+        proxy_headers=False,ws="websockets-sansio",ws_max_size=4096,lifespan="off",timeout_keep_alive=1,timeout_graceful_shutdown=3,**kwargs))
+
+
+class Talk:
+    def __init__(self,folder):
+        self.folder=Path(folder)
+        self.folder.mkdir(exist_ok=True,parents=True)
+        self.db=sqlite3.connect(self.folder/"talk.sqlite")
+        self.db.execute("CREATE TABLE IF NOT EXISTS data (id TEXT PRIMARY KEY, body TEXT NOT NULL)")
+        data={k:json.loads(v) for k,v in self.db.execute("SELECT id,body FROM data ORDER BY rowid")}
+        self.models=data.pop("models",{})
+        self.presets=data.pop("presets",[])
+        self.rooms=data
+        self.owner=secrets.token_urlsafe(32)
+        self.share={}
+        self.codes={}
+        self.lan=None
+        self.active=None
+        self.worker=None
+        self.revision=0
+        self.lock=asyncio.Lock()
+        self.clients=set()
+        self.revoked=0
+        for r in self.rooms.values():
+            if r["records"] and r["records"][-1]["status"]=="未完成":
+                r.update(unknown=True,error="上次调用中断，请核对消耗后重试")
+
+    def save(self,key,value):
+        with self.db:
+            self.db.execute("INSERT INTO data VALUES (?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+                            (key,json.dumps(value,ensure_ascii=False,allow_nan=False)))
+        self.signal()
+
+    def signal(self):
+        self.revision+=1
+        for event in self.clients:
+            event.set()
+
+    def persist(self,r):
+        self.save(r["id"],r)
+
+    def access(self,token,lan):
+        if lan:
+            return self.codes.get(token)
+        return "host" if token and token.isascii() and secrets.compare_digest(self.owner,token) else None
+
+    def snapshot(self,access,key,view):
+        host=access=="host"
+        rooms=list(self.rooms.values())[::-1] if host else [self.rooms[self.share["room"]]]
+        room=self.rooms.get(key) if host else rooms[0]
+        if not room and rooms:
+            room=rooms[0]
+        info=game.public_room(room,access,view) if room else None
+        result={"version":VERSION,"access":access,"rev":self.revision,"room":info,
+                "rooms":[dict(id=o["id"],title=o["title"],mode=o["mode"],done=not o["queue"]) for o in rooms],
+                "running":bool(room and self.active==room["id"])}
+        if host:
+            result.update(share=self.share,providers=providers.PRESETS,models=[{k:v for k,v in m.items() if k!="ref"} |
+                          {"saved":bool(m.get("ref"))} for m in self.models.values()],
+                          presets=self.presets,active=self.active)
+        return result
+
+    def model_for(self,r,i):
+        name=r["seats"][i]["model"]
+        if name in ("demo","human"):
+            return None
+        check(name in self.models, "请重新配置模型 "+name)
+        model=self.models[name]
+        check(not r["local"] or providers.local(model["url"]),"本地模式禁止远程模型")
+        return model
+
+    def configure(self,r):
+        for i in range(len(r["seats"])):
+            m=self.model_for(r,i)
+            if m and r["budget"]:
+                check(m["input_price"] is not None and m["output_price"] is not None,
+                      "设置费用上限前，请先填写每个模型的单价")
+
+    async def start_share(self,key,ip):
+        check(not self.lan,"请先关闭之前的共享")
+        check(ip in addresses() or ip=="127.0.0.1","请选择本机局域网地址")
+        opts,fingerprint=certificate(self.folder,ip)
+        sock=listener(ip)
+        port=sock.getsockname()[1]
+        url=f"https://{ip}:{port}"
+        web=runner(make_app(self,True,url),**opts)
+        task=asyncio.create_task(web.serve(sockets=[sock]))
+        try:
+            for _ in range(100):
+                if web.started:
+                    break
+                if task.done():
+                    break
+                await asyncio.sleep(.025)
+            check(web.started,"共享服务启动失败")
+        except BaseException:
+            web.should_exit=True
+            sock.close()
+            raise
+        finally:
+            (self.folder/"server.key").unlink(missing_ok=True)
+        self.lan=(web,task)
+        watch,player=secrets.token_urlsafe(12),secrets.token_urlsafe(12)
+        self.share=dict(room=key,url=url,watch=watch,player=player,fingerprint=fingerprint)
+        self.codes={watch:"watch",player:"player"}
+        self.signal()
+
+    async def stop_share(self):
+        if self.lan:
+            web,task=self.lan
+            self.share={}
+            self.codes={}
+            self.revoked+=1
+            self.signal()
+            for listening in web.servers:
+                listening.close()
+            for conn in list(web.server_state.connections):
+                conn.transport.abort()
+            web.should_exit=True
+            await task
+            self.lan=None
+
+    async def shutdown(self):
+        self.owner=""
+        self.signal()
+        await self.stop_share()
+        if self.worker:
+            self.worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.worker
+        self.db.close()
+
+    def charge(self,r,entry,model,usage):
+        if not model:
+            return
+        if not all(type(x) is int and x>=0 for x in usage):
+            r["unknown"]=True
+            return
+        entry["usage"]=usage
+        r["tokens"]+=sum(usage)
+        if None in (model["input_price"],model["output_price"]):
+            r["unknown"]=True
+        else:
+            cost=(usage[0]*model["input_price"]+usage[1]*model["output_price"])/1e6
+            r["cost"]+=cost
+            entry["cost"]=cost
+
+    async def run(self,r,auto):
+        try:
+            while r["queue"]:
+                i=r["queue"][0]
+                if r["human"]==i:
+                    break
+                model=self.model_for(r,i)
+                if r["calls"]>=r["limit"] or r["budget"] and (r["unknown"] or r["cost"]>=r["budget"]):
+                    r["error"]="达到调用或费用上限，或用量未知。请调整限额后继续。"
+                    break
+                req=game.prompt(r)
+                if r["attempts"]:
+                    req[-1]["content"]+="\n前一次行动无效。严格按格式重新提交。"
+                record=dict(seat=i,model=r["seats"][i]["model"],step=r["step"],status="未完成")
+                r["records"].append(record)
+                r["calls"]+=1
+                r["error"]=""
+                started=time.monotonic()
+                self.persist(r)
+                try:
+                    if model:
+                        text,usage=await asyncio.wait_for(providers.request(model,req,r["output"]),MODEL_TIMEOUT)
+                        self.charge(r,record,model,usage)
+                        action=providers.decode(r,text)
+                    else:
+                        await asyncio.sleep(.15)
+                        action=providers.rehearsal(r)
+                    game.accept(r,action)
+                    record["status"]="完成"
+                except asyncio.CancelledError:
+                    record["status"]="已取消"
+                    if model:
+                        r["unknown"]=True
+                    raise
+                except Exception as exc:
+                    record["status"]="失败"
+                    r["attempts"]+=1
+                    if model and "usage" not in record:
+                        r["unknown"]=True
+                    if type(exc) is ValueError:
+                        msg=str(exc)
+                    elif isinstance(exc,(httpx.TimeoutException, TimeoutError)):
+                        msg="模型请求超时"
+                    else:
+                        msg="模型请求或响应格式异常，请检查连接及协议"
+                    if r["attempts"]>=2 or (r["budget"] and r["unknown"]):
+                        r["error"]=("待裁决 · " if r["stage"]=="judge" else "")+msg
+                        break
+                    await asyncio.sleep(.35)
+                    continue
+                finally:
+                    record["ms"]=round((time.monotonic()-started)*1000)
+                    self.persist(r)
+                if not auto or r["order"]=="manual" and r["mode"]=="chat" or not r["queue"]:
+                    break
+                if r["queue"][0]==r["human"]:
+                    break
+                await asyncio.sleep(ORDER_DELAY)
+        finally:
+            self.active=self.worker=None
+            self.persist(r)
+
+    def release_key(self,ref):
+        if ref and all(m.get("ref")!=ref for m in self.models.values()):
+            providers.credential(ref,"")
+
+    async def settings(self,a,d):
+        if a=="preset":
+            seat=game.Seat.model_validate(d["seat"]).model_dump()
+            self.presets=[s for s in self.presets if s["name"]!=seat["name"]]+[seat]
+            self.save("presets",self.presets)
+            return {}
+        check(not self.active,"请先暂停对局")
+        if a=="remove":
+            label=d["label"]
+            check(not any(r["queue"] and any(s["model"]==label for s in r["seats"]) for r in self.rooms.values()),
+                  "尚有未结束的房间使用该模型")
+            m=self.models.pop(label)
+            self.save("models",self.models)
+            self.release_key(m.get("ref"))
+            return {}
+        raw=d["model"]
+        if a=="catalog":
+            raw={**raw,"model":"catalog","label":"catalog"}
+        model=providers.config(raw)
+        old=self.models.get(model["label"],{}) if a!="catalog" else {}
+        source=self.models[d["source"]] if d.get("source") else old
+        secret=d.get("secret","").strip()
+        if source.get("ref") and not secret and not d.get("clear"):
+            check(source["url"]==model["url"] and source["protocol"]==model["protocol"],
+                  "更换供应商或地址时请重新输入对应的密钥")
+            model["ref"]=source["ref"]
+        if a=="catalog":
+            return {"ids":await asyncio.wait_for(providers.models(model,secret or None),20)}
+        if model["protocol"] in ("deepseek","closeai"):
+            check(secret or model.get("ref"),"请选择已保存的密钥或填写 API Key")
+        if secret:
+            providers.headers_for(model,secret)
+        if a=="test":
+            reply,_=await asyncio.wait_for(providers.request(model,[{"role":"user","content":'只回复 {"ok":true}'}],
+                                                            512,secret or None),45)
+            check(reply,"模型没有返回文本")
+            try:
+                structured=json.loads(reply)=={"ok":True}
+            except ValueError:
+                structured=False
+            return {"message":"连接成功 · "+("JSON 正常" if structured else "返回文本，未验证 JSON")}
+        extra=d.get("extra",[])
+        check(isinstance(extra,list) and len(extra)<=49,"每次最多添加 50 个模型")
+        if d.get("new"):
+            check(not old,"该名称已存在，请更换名称或编辑原连接")
+        batch={model["label"]:model}
+        for mid in extra:
+            check(isinstance(mid,str) and mid!=model["model"],"请检查重复模型")
+            prefix=model["label"].split(" · ",1)[0][:18]
+            label=(prefix+" · "+mid)[:48]
+            check(label not in self.models and label not in batch,"名称重复，请分批保存或更换名称")
+            batch[label]=providers.config({**raw,"label":label,"model":mid})
+        if secret:
+            model["ref"]=secrets.token_hex(16)
+            providers.credential(model["ref"],secret)
+        if model.get("ref"):
+            for item in batch.values():
+                item["ref"]=model["ref"]
+        updated={**self.models,**batch}
+        try:
+            self.save("models",updated)
+        except Exception:
+            if secret:
+                providers.credential(model["ref"],"")
+            raise
+        self.models=updated
+        self.release_key(old.get("ref"))
+        return {"labels":list(batch)}
+
+    async def command(self,access,d):
+        a=d["action"]
+        host=access=="host"
+        if not host:
+            check(access=="player" and a in ("say","act","support") and d.get("id")==self.share["room"],"没有操作权限")
+        if a in ("model","test","remove","preset","catalog"):
+            return await self.settings(a,d)
+        if a=="create":
+            r=game.create(d["setup"])
+            self.configure(r)
+            self.rooms[r["id"]]=r
+            self.persist(r)
+            return {"id":r["id"]}
+        if a=="closeShare":
+            await self.stop_share()
+            return {}
+        if a=="addresses":
+            return {"ips":addresses()}
+        r=self.rooms[d["id"]]
+        if a=="share":
+            await self.start_share(r["id"],d["ip"])
+            return {}
+        if a=="pause":
+            check(self.active==r["id"],"当前未运行")
+            self.worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.worker
+            self.active=self.worker=None
+            self.signal()
+            return {}
+        if a=="support":
+            side=d["side"]
+            check(r["mode"]=="debate" and type(side) is int and side in (-1,0,1))
+            r.setdefault("support",{})[access]=side
+            self.persist(r)
+            return {}
+        check(r["queue"],"本局已结束")
+        if a=="say":
+            check(r["stage"]=="chat","当前不允许插话")
+            text=d["text"].strip()
+            check(0<len(text)<=1500,"请输入 1 到 1500 字")
+            game.add(r,-2 if host else -3,text)
+            if self.active!=r["id"]:
+                game.prioritize(r,text)
+            elif "@" in text:
+                # The current actor owns its request. Only re-order subsequent turns.
+                current=r["queue"].pop(0)
+                game.prioritize(r,text)
+                r["queue"].insert(0,current)
+        else:
+            check(not self.active,"请先暂停正在运行的房间")
+            check(d.get("step")==r["step"],"回合已变化，请刷新后重试")
+            if a in ("auto","step"):
+                check(r["queue"][0]!=r["human"],"等待真人操作")
+                self.configure(r)
+                self.active=r["id"]
+                self.worker=asyncio.create_task(self.run(r,a=="auto"))
+            elif a=="act":
+                task=game.public_room(r,access,d.get("view","self")).get("task")
+                check(task,"当前不允许行动")
+                game.accept(r,d["value"])
+            elif a=="limit":
+                cfg=game.Setup.model_validate({**{k:r[k] for k in game.Setup.model_fields},
+                     "budget":d["budget"],"limit":d["limit"]})
+                self.configure({**r,**cfg.model_dump()})
+                r.update(limit=cfg.limit,budget=cfg.budget,error="")
+            elif a=="judge":
+                check(r["stage"]=="judge","仅在裁判阶段允许更换裁判")
+                name=d["model"]
+                check(name in self.models or name=="demo","请选择模型")
+                s=[dict(x) for x in r["seats"]]
+                s[2]["model"]=name
+                self.configure({**r,"seats":s})
+                r.update(seats=s,human=-1 if r["human"]==2 else r["human"],error="",attempts=0)
+            elif a=="end":
+                game.finish(r,"房主结束 · 未判胜负")
+            else:
+                raise ValueError("不支持的操作")
+        self.persist(r)
+        return {}
+
+def make_app(talk,lan,origin):
+    app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+
+    def auth(request):
+        token=request.headers.get("authorization","").removeprefix("Bearer ")
+        mode=talk.access(token,lan)
+        if not mode:
+            raise HTTPException(401,"请重新登录")
+        return mode
+
+    @app.middleware("http")
+    async def boundary(request,call_next):
+        from fastapi.responses import Response
+        if (request.headers.get("host")!=origin.split("//")[1] or
+                request.headers.get("origin",origin)!=origin):
+            return Response(status_code=403)
+        if request.method=="POST":
+            size=request.headers.get("content-length","")
+            if not size.isdigit() or int(size)>MAX_BODY:
+                return Response(status_code=413)
+        response=await call_next(request)
+        response.headers.update({"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
+            "Content-Security-Policy":"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' "+origin.replace("http","ws",1)+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
+        return response
+
+    @app.get("/")
+    async def index():
+        return FileResponse(ROOT/"index.html")
+
+    @app.get("/api/state")
+    async def state(request:Request,room:str="",view:str="self"):
+        return talk.snapshot(auth(request),room,view)
+
+    @app.post("/api/do")
+    async def execute(request:Request):
+        auth(request)
+        try:
+            data=await request.json()
+            async with talk.lock:
+                return await talk.command(auth(request),data)
+        except HTTPException:
+            raise
+        except (KeyError,TypeError,AttributeError,ValidationError,IndexError,OverflowError):
+            raise HTTPException(400,"请检查必填内容、长度、成员数量及数值范围")
+        except ValueError as exc:
+            raise HTTPException(400,str(exc) if type(exc) is ValueError else "响应格式错误")
+        except (OSError,httpx.HTTPError):
+            raise HTTPException(400,"连接或监听失败，请检查地址和网络")
+
+    @app.websocket("/events")
+    async def events(ws:WebSocket):
+        if ws.headers.get("origin")!=origin:
+            return await ws.close()
+        await ws.accept()
+        event=asyncio.Event()
+        try:
+            token=await asyncio.wait_for(ws.receive_text(),5)
+            talk.clients.add(event)
+            while talk.access(token,lan):
+                event.clear()
+                await ws.send_json({"rev":talk.revision})
+                received=asyncio.create_task(ws.receive())
+                changed=asyncio.create_task(event.wait())
+                try:
+                    done,_=await asyncio.wait([received,changed],timeout=8,return_when=asyncio.FIRST_COMPLETED)
+                    if received in done:
+                        return
+                finally:
+                    received.cancel()
+                    changed.cancel()
+            await ws.close(code=4001)
+        except Exception:
+            pass
+        finally:
+            talk.clients.discard(event)
+
+    @app.get("/{asset}")
+    async def assets(asset:str):
+        if asset not in ("ui.js","style.css","app.js"):
+            raise HTTPException(404)
+        return FileResponse(ROOT/asset)
+    return app

@@ -3,3 +3,4 @@
 .githooks/* text eol=lf
 *.png binary
 *.ico binary
+*.cmd text eol=crlf
