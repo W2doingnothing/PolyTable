@@ -10,6 +10,7 @@ import time
 import characters
 import engine
 import providers
+import portraits
 from engine import check
 
 DATABASE = "polytable.sqlite"
@@ -18,6 +19,24 @@ LOGOS = dict(zip("ABCDEF", ("合桌", "啸月", "藏面", "笑骰", "观棋", "�
 DEFAULT_LOGO = "A"
 ROOM_NAME_LIMIT = 40
 GM = "白泽"
+
+
+def seat_order(seats, previous):
+    """Shuffle once, then repair fixed points against the last retained match."""
+    order = list(range(len(seats)))
+    rng = secrets.SystemRandom()
+    rng.shuffle(order)
+    stuck = [i for i, j in enumerate(order) if i < len(previous)
+             and seats[j].get("character") == previous[i]["character"]]
+    if len(stuck) == 1:
+        stuck.append(rng.choice([i for i in order if i != stuck[0]]))
+    if stuck:
+        # Unique character IDs guarantee that a different occupant is valid.
+        rng.shuffle(stuck)
+        displaced = [order[i] for i in stuck]
+        for i, j in zip(stuck, displaced[1:]+displaced[:1]):
+            order[i] = j
+    return order
 
 
 def encode(obj):
@@ -41,10 +60,12 @@ def write_club(db, group):
 
 def open_store(folder):
     db = sqlite3.connect(folder / DATABASE)
+    db.execute("PRAGMA foreign_keys=ON")
     try:
         with db:
             db.execute("CREATE TABLE IF NOT EXISTS data(id TEXT PRIMARY KEY, body TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS clubs(id TEXT PRIMARY KEY, body TEXT NOT NULL)")
+            portraits.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS preferences(id TEXT PRIMARY KEY, value TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS imported(ref TEXT PRIMARY KEY)")
             if not db.execute("SELECT 1 FROM clubs LIMIT 1").fetchone():
@@ -124,6 +145,16 @@ class Directory:
             write_club(self.db, group)
         self.items[group["id"]] = group
 
+    def add_portrait(self, command):
+        group = deepcopy(self.items[command["club"]])
+        check(command["revision"] == group["revision"], "房间资料已变化，请重新打开")
+        group["revision"] += 1
+        with self.db:
+            avatar = portraits.insert(self.db, group["id"], command["name"], command["pixels"])
+            write_club(self.db, group)
+        self.items[group["id"]] = group
+        return {"avatar": avatar}
+
     def edit(self, command, models, matches):
         if command["action"] == "newClub":
             g = club(command["name"])
@@ -133,6 +164,7 @@ class Directory:
             check(command["revision"] == g["revision"], "房间资料已变化，请重新打开")
             seat = engine.Seat.model_validate(command["seat"]).model_dump()
             check(seat["model"] in ("demo","human") or seat["model"] in models, "模型不存在")
+            portraits.verify(self.db, g["id"], seat["avatar"])
             members = g["members"]
             if seat["character"]:
                 check(any(p["character"] == seat["character"] for p in members), "请选择本房间角色")
@@ -166,14 +198,25 @@ class Directory:
               "本房已有未结束对局，请先续局或结束")
         cfg = dict(command["setup"], memory="arena")
         check(cfg["mode"] in ("wolf", "clash"), "仅支持桌游")
+        shuffle = cfg.pop("shuffle", False)
+        check(type(shuffle) is bool, "请选择排座方式")
+        cfg = engine.Setup.model_validate(cfg).model_dump()
         existing = {m["character"] for m in g["members"]}
         names = {m["name"] for m in g["members"]}
         for p in cfg["seats"]:
             if p.get("character"):
                 check(p["character"] in existing, "角色不属于当前房间")
                 check(p["character"] not in g.get("inactive", []), "请先激活所选角色")
-        match = engine.create(cfg)
-        for p in match["seats"]:
+        order = list(range(len(cfg["seats"])))
+        if shuffle:
+            previous = next((r["seats"] for r in reversed(matches.values())
+                             if r.get("club") == g["id"]), [])
+            order = seat_order(cfg["seats"], previous)
+            cfg["seats"] = [cfg["seats"][j] for j in order]
+        match = engine.create(cfg, portrait_ids={p["id"] for p in portraits.catalog(self.db, g["id"])})
+        match["shuffle"] = shuffle
+        # Seat assignment never rewrites the user's roster order.
+        for _, p in sorted(zip(order, match["seats"])):
             if p["character"] not in existing:
                 check(p["name"] not in names, "已有同名角色，请从本房选择")
                 g["members"].append(p.copy())
@@ -198,7 +241,8 @@ class Directory:
         if command["action"] == "previewClub":
             nonce = secrets.token_hex(16)
             self.deletion = (nonce, key, group["revision"], deepcopy(related), time.monotonic()+60)
-            return dict(confirm=nonce, name=group["name"], members=len(group["members"]), count=len(related))
+            return dict(confirm=nonce, name=group["name"], members=len(group["members"]),
+                        portraits=len(portraits.catalog(self.db,key)), count=len(related))
         pending, self.deletion = self.deletion, None
         check(pending and pending[:4] == (command["confirm"], key, group["revision"], related)
               and pending[4] > time.monotonic(), "房间已变化，请重新确认")
@@ -207,6 +251,7 @@ class Directory:
             for mid, match in related.items():
                 cursor = self.db.execute("DELETE FROM data WHERE id=? AND body=?", (mid, encode(match)))
                 check(cursor.rowcount == 1, "对局已变更，请重新确认")
+            self.db.execute("DELETE FROM portraits WHERE club=?", (key,))
             cursor = self.db.execute("DELETE FROM clubs WHERE id=? AND body=?", (key, encode(group)))
             check(cursor.rowcount == 1, "房间已变更，请重新确认")
             self.db.execute("CREATE TABLE IF NOT EXISTS club_audit(id TEXT, matches INTEGER, at TEXT)")

@@ -3,6 +3,7 @@ import ctypes as c
 from ctypes import wintypes as w
 import json
 import ssl
+import time
 from functools import lru_cache
 import certifi
 from urllib.parse import urlsplit
@@ -49,6 +50,8 @@ class Model(Spec):
     url: str = Field(max_length=500)
     model: str = Field(min_length=1,max_length=180)
     stream: bool = True
+    currency: Literal["CNY","USD"] = "CNY"
+    cny_per_usd: float | None = Field(None,ge=0.000001,le=1000000)
     input_price: float | None = Field(None,ge=0,le=1000000)
     output_price: float | None = Field(None,ge=0,le=1000000)
 
@@ -182,9 +185,11 @@ async def request(m, messages, maximum, key=None, diagnostic=None):
         if m["stream"]:
             data["stream_options"]={"include_usage":True}
     diag={} if diagnostic is None else diagnostic
+    started=time.monotonic()
     diag.update(stream=m["stream"],finish="none",chars=0,terminal=False)
     async with httpx.AsyncClient(timeout=httpx.Timeout(90,connect=12),trust_env=False,verify=tls_context()) as client:
         async with client.stream("POST",url,json=data,headers=headers) as res:
+            diag["headers_ms"]=round((time.monotonic()-started)*1000)
             diag["http"]=res.status_code
             await check_completion_response(res)
             return await completion.read(res,m["stream"],ollama,diag)

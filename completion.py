@@ -1,6 +1,7 @@
 """Normalize compatible HTTP responses without retaining raw bodies or private reasoning."""
 import json
 import re
+import time
 import httpx
 
 MAX_CHARS = 100000
@@ -60,6 +61,7 @@ async def frames(res,stream,ollama,diag):
 
 
 async def read(res,stream,ollama,diag):
+    received=time.monotonic()
     parts=[]
     size=0
     usage=(None,None)
@@ -79,6 +81,8 @@ async def read(res,stream,ollama,diag):
                     usage=(obj["usage"].get("prompt_tokens"),obj["usage"].get("completion_tokens"))
                 choices=obj.get("choices") or []
                 if not choices:
+                    if reason in STOP and all(type(x) is int and x>=0 for x in usage):
+                        break
                     continue
                 choice=next((c for c in choices if c.get("index",0)==0),None)
                 if not choice:
@@ -96,7 +100,14 @@ async def read(res,stream,ollama,diag):
             size+=len(part)
             if size>MAX_CHARS:
                 raise ValueError("回复过长")
-            parts.append(part)
+            if part and not parts:
+                diag["content_ms"]=round((time.monotonic()-received)*1000)
+            if part:
+                parts.append(part)
+            # A complete choice plus metering is final even if a relay keeps the socket open.
+            if stream and (diag["terminal"] or
+                           reason in STOP and all(type(x) is int and x>=0 for x in usage)):
+                break
     except (json.JSONDecodeError,UnicodeError,TypeError,AttributeError,KeyError):
         raise ValueError("模型响应解析失败，请检查返回格式") from None
     except httpx.TransportError:

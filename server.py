@@ -20,6 +20,8 @@ from engine import check
 import providers
 import characters
 import clubs
+import portraits
+import billing
 import werewolf
 from version import VERSION
 
@@ -134,13 +136,22 @@ class Talk:
         if host:
             result.update(share=self.share,providers=providers.PRESETS,models=[{k:v for k,v in m.items() if k!="ref"} |
                           {"saved":bool(m.get("ref"))} for m in self.models.values()],
+                          portraits=portraits.catalog(self.db,group["id"]),portrait_side=portraits.SIDE,
+                          portrait_limit=portraits.MAX_PORTRAITS,portrait_name=portraits.MAX_NAME,
                           standings=characters.standings(rooms,group["id"]),
                           running_club=self.rooms.get(self.active,{}).get("club"),
                           club=group,clubs=[dict(id=g["id"],name=g["name"]) for g in self.directory.items.values()],
-                          can_import=self.directory.can_import(),logos=clubs.LOGOS,can_sync_logo=self.shortcut is not None,
+                          can_shuffle=True,can_fx=True,can_import=self.directory.can_import(),logos=clubs.LOGOS,can_sync_logo=self.shortcut is not None,
                           boards=[werewolf.plan(n) for n in range(werewolf.QUICK,werewolf.MAX_SEATS+1)],
                           presets=group["members"],active=self.active,can_restart=self.restart is not None)
         return result
+
+    def portrait_images(self,access,club):
+        if access=="host":
+            return portraits.images(self.db,self.directory.select(club)["id"])
+        check(access in ("watch","player") and self.share.get("room"),"没有操作权限")
+        r=self.rooms[self.share["room"]]
+        return portraits.images(self.db,r.get("club"),[s["avatar"] for s in r["seats"]])
 
     def model_for(self,r,i):
         name=r["seats"][i]["model"]
@@ -157,6 +168,7 @@ class Talk:
             if m and r["budget"]:
                 check(m["input_price"] is not None and m["output_price"] is not None,
                       "设置费用上限前，请先填写每个模型的单价")
+                check(m.get("currency")!="USD" or m.get("cny_per_usd"), "美元计价请先填写人民币汇率")
 
     async def start_share(self,key,ip):
         check(not self.lan,"请先关闭之前的共享")
@@ -212,21 +224,6 @@ class Talk:
                 await self.worker
         self.db.close()
 
-    def charge(self,r,entry,model,usage):
-        if not model:
-            return
-        if not all(type(x) is int and x>=0 for x in usage):
-            r["unknown"]=True
-            return
-        entry["usage"]=usage
-        r["tokens"]+=sum(usage)
-        if None in (model["input_price"],model["output_price"]):
-            r["unknown"]=True
-        else:
-            cost=(usage[0]*model["input_price"]+usage[1]*model["output_price"])/1e6
-            r["cost"]+=cost
-            entry["cost"]=cost
-
     def commit_turn(self,r,action):
         # Only publish the candidate once the entire turn is durable.
         candidate=deepcopy(r)
@@ -253,6 +250,12 @@ class Talk:
                 if r["attempts"]:
                     req[-1]["content"]+="\n前一次行动无效。严格按格式重新提交。"
                 record=dict(seat=i,model=r["seats"][i]["model"],step=r["step"],status="未完成")
+                record["stage"]=r["stage"]
+                blocked=billing.prepare(r,record,model,req)
+                if blocked:
+                    r["error"]=blocked
+                    self.persist(r)
+                    break
                 r["records"].append(record)
                 r["calls"]+=1
                 r["error"]=""
@@ -269,7 +272,7 @@ class Talk:
                     if model:
                         text,usage=await asyncio.wait_for(providers.request(model,req,r["output"],diagnostic=diag),MODEL_TIMEOUT)
                         diag.pop("reported",None)
-                        self.charge(r,record,model,usage)
+                        billing.settle(r,record,usage)
                         action=providers.decode(r,text)
                     else:
                         await asyncio.sleep(.15)
@@ -282,20 +285,24 @@ class Talk:
                 except asyncio.CancelledError:
                     record["status"]="已取消"
                     r["error"]="已取消，当前行动未提交，可重试"
-                    if model:
+                    if model and "reported" in diag:
+                        billing.settle(r,record,diag.pop("reported"))
+                    if model and "usage" not in record:
                         r["unknown"]=True
                     raise
                 except Exception as exc:
                     record["status"]="失败"
                     r["attempts"]+=1
                     if "reported" in diag:
-                        self.charge(r,record,model,diag.pop("reported"))
+                        billing.settle(r,record,diag.pop("reported"))
                     if model and "usage" not in record:
                         r["unknown"]=True
                     if type(exc) is ValueError:
                         msg=str(exc)
                     elif isinstance(exc,(httpx.TimeoutException, TimeoutError)):
-                        msg="模型请求超时"
+                        waiting=("等待响应头" if "http" not in diag else
+                                 "等待首段正文" if "content_ms" not in diag else "等待完整响应")
+                        msg=f"模型请求超时 · {waiting} · {round(time.monotonic()-started,1)} 秒"
                     elif isinstance(exc,httpx.TransportError):
                         msg="模型网络连接中断"
                     elif isinstance(exc,sqlite3.Error):
@@ -334,6 +341,7 @@ class Talk:
     async def settings(self,a,d):
         if a=="preset":
             seat=game.Seat.model_validate(d["seat"]).model_dump()
+            portraits.verify(self.db,None,seat["avatar"])
             characters.assign([seat])
             check(seat["model"] in ("demo","human") or seat["model"] in self.models,"请重新选择模型")
             updated=[s for s in self.presets if s["character"]!=seat["character"]]
@@ -354,7 +362,7 @@ class Talk:
                 [{"role":"user","content":prompt}],512),45)
             result=json.loads(reply)
             check(isinstance(result,dict) and set(result)=={"name","avatar","intro"},"命名结果格式无效")
-            game.Seat.model_validate(result)
+            portraits.verify(self.db,None,game.Seat.model_validate(result).avatar)
             return result
         if a=="remove":
             label=d["label"]
@@ -474,6 +482,10 @@ class Talk:
             self.models=self.directory.transfer(self.models,d["confirm"])
             self.signal()
             return {"message":"已导入旧模型配置，未测试连接"}
+        if a=="addPortrait":
+            result=self.directory.add_portrait(d)
+            self.signal()
+            return result
         if a in ("newClub","member"):
             result=self.directory.edit(d,self.models,self.rooms)
             self.signal()
@@ -560,20 +572,29 @@ class Talk:
             elif a=="bind":
                 seat=d["seat"]
                 check(type(seat) is int and 0<=seat<len(r["seats"]) and seat!=r["human"],"请选择 AI 席位")
-                check(d["model"]!="human","真人席位不能中途变更")
+                check(d.get("model")!="human","真人席位不能中途变更")
+                check(d.get("current",r["seats"][seat]["model"])==r["seats"][seat]["model"],
+                      "席位模型已变化，请重新打开")
                 candidate=deepcopy(r)
                 for event in candidate["events"]:
                     if event["seat"]==seat:
                         event.setdefault("credit",candidate["seats"][seat]["model"])
                 scope=d.get("scope","match")
-                check(scope in ("once","match","default"),"请选择交接范围")
+                check(scope in ("once","match","default","restore"),"请选择交接范围")
                 current=candidate["seats"][seat]
                 previous=candidate.setdefault("once",{})
-                if scope=="once":
-                    previous.setdefault(str(seat), current["model"])
+                before=current["model"]
+                if scope=="restore":
+                    check(str(seat) in previous,"没有待撤销的临时交接")
+                    current["model"]=previous.pop(str(seat))
                 else:
-                    previous.pop(str(seat),None)
-                current["model"]=d["model"]
+                    if scope=="once":
+                        previous.setdefault(str(seat),before)
+                    else:
+                        previous.pop(str(seat),None)
+                    current["model"]=d["model"]
+                candidate.setdefault("handoffs",[]).append(dict(step=r["step"],seat=seat,
+                    scope=scope,source=before,target=current["model"]))
                 self.configure(candidate)
                 if scope=="default":
                     group=deepcopy(self.directory.items[r["club"]])
@@ -590,7 +611,10 @@ class Talk:
                 cfg=game.Setup.model_validate({**{k:r[k] for k in game.Setup.model_fields},
                      "budget":d["budget"],"limit":d["limit"],"output":d.get("output",r["output"])})
                 self.configure({**r,**cfg.model_dump()})
-                r.update(limit=cfg.limit,budget=cfg.budget,output=cfg.output,error="")
+                candidate={**r,"limit":cfg.limit,"budget":cfg.budget,"output":cfg.output,"error":""}
+                self.persist(candidate)
+                r.update(candidate)
+                return {}
             elif a=="judge":
                 check(r["stage"]=="judge","仅在裁判阶段允许更换裁判")
                 name=d["model"]
@@ -639,6 +663,13 @@ def make_app(talk,lan,origin):
     async def state(request:Request,room:str="",view:str="self",club:str=""):
         return talk.snapshot(auth(request),room,view,club)
 
+    @app.get("/api/portraits")
+    async def portrait_images(request:Request,club:str=""):
+        try:
+            return talk.portrait_images(auth(request),club)
+        except ValueError:
+            raise HTTPException(404,"无法查看头像库")
+
     @app.post("/api/do")
     async def execute(request:Request):
         auth(request)
@@ -686,7 +717,7 @@ def make_app(talk,lan,origin):
 
     @app.get("/{asset}")
     async def assets(asset:str):
-        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css",
+        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js",
                           *(f"logo-{key}.svg" for key in clubs.LOGOS)):
             raise HTTPException(404)
         return FileResponse(ROOT/asset)
