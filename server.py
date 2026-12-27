@@ -23,6 +23,7 @@ import clubs
 import portraits
 import billing
 import ledger
+import sharing
 import werewolf
 from version import VERSION
 
@@ -86,6 +87,7 @@ class Talk:
         self.owner=secrets.token_urlsafe(32)
         self.share={}
         self.codes={}
+        self.invites=sharing.Invitations()
         self.lan=None
         self.workers={}
         self.inflight={}
@@ -128,7 +130,7 @@ class Talk:
 
     def access(self,token,lan):
         if lan:
-            return self.codes.get(token)
+            return self.codes.get(token) or self.invites.access(token)
         return "host" if token and token.isascii() and secrets.compare_digest(self.owner,token) else None
 
     def snapshot(self,access,key,view,club_id=""):
@@ -148,7 +150,10 @@ class Talk:
                 "rooms":[dict(id=o["id"],title=o["title"],mode=o["mode"],done=not o["queue"]) for o in rooms],
                 "running":bool(room and room["id"] in self.running())}
         if host:
-            result.update(share=self.share,providers=providers.PRESETS,models=[{k:v for k,v in m.items() if k!="ref"} |
+            share=self.share.copy()
+            if share.get("room") in self.rooms and self.rooms[share["room"]].get("club"):
+                share["grants"]=self.invites.display(self.rooms[share["room"]])
+            result.update(share=share,providers=providers.PRESETS,models=[{k:v for k,v in m.items() if k!="ref"} |
                           {"saved":bool(m.get("ref"))} for m in self.models.values()],
                           portraits=portraits.catalog(self.db,group["id"]),portrait_side=portraits.SIDE,
                           portrait_limit=portraits.MAX_PORTRAITS,portrait_name=portraits.MAX_NAME,
@@ -158,12 +163,17 @@ class Talk:
                           can_shuffle=True,can_fx=True,can_import=self.directory.can_import(),logos=clubs.LOGOS,can_sync_logo=self.shortcut is not None,
                           gods=werewolf.GODS, boards=[werewolf.recommendation(n) for n in range(werewolf.QUICK,werewolf.MAX_SEATS+1)],
                           presets=group["members"],active=self.active,can_restart=self.restart is not None)
+        if not host and room and room.get("club"):
+            # A public client's revision must not count hidden actions or other rooms.
+            if room["stage"] in werewolf.PRIVATE and not info["god"]:
+                result["running"]=False
+            result["rev"]=str(hash(json.dumps({**result,"rev":0},sort_keys=True)))
         return result
 
     def portrait_images(self,access,club):
         if access=="host":
             return portraits.images(self.db,self.directory.select(club)["id"])
-        check(access in ("watch","player") and self.share.get("room"),"没有操作权限")
+        check((access in ("watch","player",*sharing.MANAGERS) or sharing.player(access)) and self.share.get("room"),"没有操作权限")
         r=self.rooms[self.share["room"]]
         return portraits.images(self.db,r.get("club"),[s["avatar"] for s in r["seats"]])
 
@@ -176,7 +186,13 @@ class Talk:
         check(not r["local"] or providers.local(model["url"]),"本地模式禁止远程模型")
         return model
 
+    def displays(self,r):
+        if "disclosure" in r:
+            r["display"]={str(i):self.models[s["model"]]["model"] for i,s in enumerate(r["seats"])
+                          if s["model"] in self.models}
+
     def configure(self,r):
+        self.displays(r)
         for i in range(len(r["seats"])):
             m=self.model_for(r,i)
             if m and r["budget"]:
@@ -210,7 +226,16 @@ class Talk:
         self.lan=(web,task)
         watch,player=secrets.token_urlsafe(12),secrets.token_urlsafe(12)
         self.share=dict(room=key,url=url,watch=watch,player=player,fingerprint=fingerprint)
-        self.codes={watch:"watch",player:"player"}
+        self.codes={watch:"watch"}
+        self.invites=sharing.Invitations()
+        r=self.rooms[key]
+        if r.get("club"):
+            del self.share["player"]
+            for role in sharing.grants(r):
+                if sharing.player(role):
+                    self.invites.issue(r,role)
+        else:
+            self.codes[player]="player"
         self.signal()
 
     async def stop_share(self):
@@ -218,6 +243,7 @@ class Talk:
             web,task=self.lan
             self.share={}
             self.codes={}
+            self.invites=sharing.Invitations()
             self.revoked+=1
             self.signal()
             for listening in web.servers:
@@ -240,10 +266,14 @@ class Talk:
         self.active=self.worker=None
         self.db.close()
 
-    def commit_turn(self,r,action):
+    def commit_turn(self,r,action,override=None):
         # Only publish the candidate once the entire turn is durable.
         candidate=deepcopy(r)
         seat=candidate["queue"][0]
+        if override:
+            candidate.setdefault("interventions",[]).append(dict(step=r["step"],by=override,action="act"))
+        if "ticket" in candidate:
+            candidate["ticket"]=secrets.randbits(48)
         game.accept(candidate,action)
         if candidate["records"]:
             latest=candidate["records"][-1]
@@ -251,9 +281,12 @@ class Talk:
                 for event in candidate["events"][len(r["events"]):]:
                     if event.get("seat")==seat and "credit" in event:
                         event["credit"]=latest["model"]
+                        if latest.get("model_id"):
+                            event["executed"]=latest["model_id"]
         previous=candidate.get("once",{}).pop(str(seat),None)
         if previous is not None:
             candidate["seats"][seat]["model"]=previous
+        self.displays(candidate)
         self.persist(candidate)
         r.update(candidate)
 
@@ -262,7 +295,7 @@ class Talk:
         try:
             while r["queue"]:
                 i=r["queue"][0]
-                if r["human"]==i:
+                if i in sharing.humans(r):
                     break
                 primary=self.model_for(r,i)
                 model=primary
@@ -380,7 +413,7 @@ class Talk:
                             r["error"]="无法写入存档，已暂停，请检查磁盘后重试"
                 if not auto or r["order"]=="manual" and r["mode"]=="chat" or not r["queue"]:
                     break
-                if r["queue"][0]==r["human"]:
+                if r["queue"][0] in sharing.humans(r):
                     break
                 await asyncio.sleep(ORDER_DELAY)
         finally:
@@ -552,11 +585,38 @@ class Talk:
         self.signal()
         return {}
 
+    def audit_control(self,r,action):
+        copy=deepcopy(r)
+        copy.setdefault("controls",[]).append(dict(step=r["step"],by="director",action=action))
+        self.persist(copy)
+        r.update(copy)
+
     async def command(self,access,d):
         a=d["action"]
         host=access=="host"
         if not host:
-            check(access=="player" and a in ("say","act","support") and d.get("id")==self.share["room"],"没有操作权限")
+            allowed=(access=="player" and a in ("say","act","support") or
+                     sharing.player(access) and a=="act" or
+                     access=="director" and a in ("pause","step","auto","act"))
+            check(allowed and d.get("id") and d["id"]==self.share.get("room"),"没有操作权限")
+        if a in ("issue","revoke"):
+            check(self.share.get("room") and d["shared"]==self.share["room"],"共享已变更")
+            shared=self.rooms[d["shared"]]
+            role=d["role"]
+            check(shared.get("club") and role in sharing.grants(shared),"授权对象已变化")
+            if a=="issue":
+                self.invites.issue(shared,role)
+            else:
+                self.invites.revoke(role)
+            self.signal()
+            return {}
+        if a=="disclosure":
+            g=deepcopy(self.directory.items[d["club"]])
+            check(g["revision"]==d["revision"],"房间已更新")
+            g["disclosure"]=sharing.policy(d)
+            self.directory.save(g)
+            self.signal()
+            return {}
         if a=="pauseAll":
             tasks=list(self.workers.values())
             for task in tasks:
@@ -648,6 +708,8 @@ class Talk:
             with suppress(asyncio.CancelledError):
                 await task
             self.stopped(r["id"])
+            if access=="director":
+                self.audit_control(r,a)
             return {}
         if a=="support":
             side=d["side"]
@@ -670,10 +732,13 @@ class Talk:
                 r["queue"].insert(0,current)
         else:
             check(r["id"] not in self.running(),"请先暂停正在运行的房间")
-            check(d.get("step")==r["step"],"回合已变化，请刷新后重试")
+            expected=r.get("ticket",r["step"]) if sharing.player(access) else r["step"]
+            check(d.get("step")==expected,"回合已变化，请刷新后重试")
             if a in ("auto","step"):
-                check(r["queue"][0]!=r["human"],"等待真人操作")
+                check(r["queue"][0] not in sharing.humans(r),"等待真人操作")
                 self.configure(r)
+                if access=="director":
+                    self.audit_control(r,a)
                 self.active=r["id"]
                 self.workers[r["id"]]=self.worker=asyncio.create_task(self.run(r,a=="auto"))
                 self.signal()
@@ -681,11 +746,12 @@ class Talk:
             elif a=="act":
                 task=game.public_room(r,access,d.get("view","self")).get("task")
                 check(task,"当前不允许行动")
-                self.commit_turn(r,d["value"])
+                override=access if r["queue"][0] not in sharing.humans(r) else None
+                self.commit_turn(r,d["value"],override)
                 return {}
             elif a=="bind":
                 seat=d["seat"]
-                check(type(seat) is int and 0<=seat<len(r["seats"]) and seat!=r["human"],"请选择 AI 席位")
+                check(type(seat) is int and 0<=seat<len(r["seats"]) and seat not in sharing.humans(r),"请选择 AI 席位")
                 check(d.get("model")!="human","真人席位不能中途变更")
                 check(d.get("current",r["seats"][seat]["model"])==r["seats"][seat]["model"],
                       "席位模型已变化，请重新打开")
@@ -784,6 +850,19 @@ def make_app(talk,lan,origin):
         except ValueError:
             raise HTTPException(404,"无法查看头像库")
 
+    @app.post("/api/claim")
+    async def claim(request:Request):
+        if not lan:
+            raise HTTPException(403)
+        try:
+            async with talk.lock:
+                code=request.headers.get("authorization","").removeprefix("Bearer ")
+                token=talk.invites.claim(code)
+                talk.signal()
+                return {"token":token}
+        except ValueError:
+            raise HTTPException(401,"邀请无效")
+
     @app.post("/api/do")
     async def execute(request:Request):
         auth(request)
@@ -811,9 +890,13 @@ def make_app(talk,lan,origin):
         try:
             token=await asyncio.wait_for(ws.receive_text(),5)
             talk.clients.add(event)
-            while talk.access(token,lan):
+            sent=None
+            while (access:=talk.access(token,lan)):
                 event.clear()
-                await ws.send_json({"rev":talk.revision})
+                rev=talk.snapshot(access,"","self")["rev"] if lan else talk.revision
+                if rev!=sent:
+                    await ws.send_json({"rev":rev})
+                    sent=rev
                 received=asyncio.create_task(ws.receive())
                 changed=asyncio.create_task(event.wait())
                 try:

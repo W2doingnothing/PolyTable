@@ -135,3 +135,11 @@ dialog code{color:var(--ink);background:var(--soft)}
 .portraitStatus{color:var(--accent)}
 .modelId{overflow-wrap:anywhere}
 .footstats .small{margin-block:5px}
+.returnControls{display:none}
+.clean .top,.clean .scene .log,.clean .scene .deck,.clean .scene .stagebar{display:none}
+.clean .scene{grid-template-columns:1fr;grid-template-rows:1fr;height:100dvh}
+.clean .returnControls{display:flex;position:fixed;right:var(--gap);top:var(--gap);opacity:.15}
+.clean .returnControls:is(:hover,:focus-visible){opacity:1}
+.clean #app,.clean .scene .theatre{grid-template-rows:minmax(0,1fr)}
+.clean .scene .returnControls{z-index:2}
+@media(max-width:480px){.scene .deck{gap:0;padding-inline:var(--gap)}}

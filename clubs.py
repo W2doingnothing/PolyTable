@@ -216,6 +216,8 @@ class Directory:
         check(cfg["mode"] in ("wolf", "clash"), "仅支持桌游")
         board = cfg.pop("board", None)
         check(not board or cfg["mode"]=="wolf","仅狼人杀可指定板型")
+        remote=cfg.pop("remote_only",False)
+        check(type(remote) is bool,"请选择真人席位归属")
         shuffle = cfg.pop("shuffle", False)
         check(type(shuffle) is bool, "请选择排座方式")
         cfg = engine.Setup.model_validate(cfg).model_dump()
@@ -226,13 +228,16 @@ class Directory:
                 check(p["character"] in existing, "角色不属于当前房间")
                 check(p["character"] not in g.get("inactive", []), "请先激活所选角色")
         order = list(range(len(cfg["seats"])))
+        local=next((j for j,s in enumerate(cfg["seats"]) if not remote and s["model"]=="human"),None)
         if shuffle:
             previous = next((r["seats"] for r in reversed(matches.values())
                              if r.get("club") == g["id"]), [])
             order = seat_order(cfg["seats"], previous)
             cfg["seats"] = [cfg["seats"][j] for j in order]
-        match = engine.create(cfg, board=board, portrait_ids={p["id"] for p in portraits.catalog(self.db, g["id"])})
+        match = engine.create(cfg, board=board, multiplayer=True, portrait_ids={p["id"] for p in portraits.catalog(self.db, g["id"])})
         match["shuffle"] = shuffle
+        match["human"]=order.index(local) if local is not None else -1
+        match["ticket"]=secrets.randbits(48)
         # Seat assignment never rewrites the user's roster order.
         for _, p in sorted(zip(order, match["seats"])):
             if p["character"] not in existing:
@@ -241,7 +246,7 @@ class Directory:
             else:
                 check(not any(m["name"] == p["name"] and m["character"] != p["character"]
                               for m in g["members"]), "本局名号与其他角色冲突")
-        match.update(club=g["id"], gm=g["gm"])
+        match.update(club=g["id"], gm=g["gm"],disclosure=g.get("disclosure",{}))
         return g, match
 
     def save_match(self, group, match):

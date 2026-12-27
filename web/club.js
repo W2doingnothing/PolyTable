@@ -58,6 +58,7 @@ function management(){
  popup('管理 · '+esc(g.name),`<div class="gmRow">${ic('spark',24)}<div><b>${esc(g.gm)} · 中立管理员</b><p class="small">程序主持 · 随机发牌与规则裁决</p></div></div>`+
    (room?bt('details',ic('settings')+'对局控制与模型交接','btn outline wide'):'')+
    (data.running_ids?.length?bt('pauseAll','暂停全部 · '+data.running_ids.length+' 局','btn outline wide'):'')+
+   bt('disclosure','模型知情范围','btn outline wide')+
    bt('expenses',ic('list')+'费用中心与限额','btn outline wide')+
    bt('models',ic('cols')+'模型库','btn outline wide')+
    (data.can_import?bt('previewImport',ic('arrow')+'从围谈导入模型库','btn outline wide'):'')+
@@ -85,6 +86,13 @@ async function clubAction(a,arg){
  case 'club':await openClub(arg);break
  case 'newClub':popup('创建房间',panel('newClub',input('房间名','name','','required maxlength="40"')+submit('创建并进入','primary wide')));break
  case 'pauseAll':await change('pauseAll');break
+ case 'disclosure':{
+  const p=data.club.disclosure||{}
+  popup('模型知情范围',panel('disclosure',select('本房下局起','visibility',opt('hidden','对参与者隐藏')+opt('own','仅本席知道自己的模型',p.models==='own')+opt('all','公开全部模型 ID',p.models==='all'))+
+    '<label><input type="checkbox" name="ask" '+(p.ask?'checked':'')+'>允许询问模型</label>'+
+    '<label><input type="checkbox" name="tell" '+(p.tell?'checked':'')+'>允许自报模型</label>'+
+    '<p class="small">房主可管理全部绑定。公开范围影响模型输入、共享与导出。询问及自报通过提示约束，不能阻止模型猜测或自行透露。</p>'+submit('保存')))
+  break}
  case 'manage':management();break
  case 'identity':identity();break
  case 'mark':await change('logo',{logo:arg});if(data.can_sync_logo)identity();note('已切换应用图标');break

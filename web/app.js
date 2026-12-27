@@ -31,7 +31,7 @@ function problem(message){
  else note(message)
 }
 function login(message=''){
- clearInterval(hunterTimer);clearPortraits();modal.close();sessionStorage.removeItem(tokenKey)
+ document.body.classList.remove('clean');clearInterval(hunterTimer);clearPortraits();modal.close();sessionStorage.removeItem(tokenKey)
  data={};room=null;clubId='';lobby=false;draft='';roomId='';rev=-1;cursor=null;view='self'
  document.body.dataset.v=0
  app.innerHTML=`<main class="login center"><section><div class="brand">${logoImage(data.logo)}众弈</div><h1>加入共享房间</h1><p>在电脑的「局域网共享」中查看本次访问口令。</p>${panel('login',input('访问口令','token','','type="password" required autocomplete="off"')+submit('进入房间','primary wide'))}</section></main>`
@@ -78,7 +78,7 @@ async function connect(){
   }
   ws.onclose=e=>{
    if(id!==clientId)return
-   if(e.code===4001){token='';return login('房主已关闭共享')}
+   if(e.code===4001){token='';return login('共享已关闭、授权已撤销或已过期')}
    if($('#net'))$('#net').className='led offline'
    again=setTimeout(connect,1600)
   }
@@ -96,10 +96,14 @@ async function change(a,p={},close=true){
  await sync()
  if(out.message)note(out.message)
 }
+function accessLabel(){
+ if(room?.my_seat>=0)return (room.my_seat+1)+' 号 · '+esc(room.seats[room.my_seat].name)
+ return {god:'全知 · 只读',director:'导演',player:'参与者'}[data.access]||'旁观者'
+}
 function header(){
  const onHome=!room||lobby
  const tabs=host()?[['home','大厅'],['table','牌桌'],['characters','角色'],['manage','管理']].map(([k,t])=>
-   bt(k,t,'',t,'aria-pressed="'+(k===(onHome?'home':'table'))+'"')).join(''):ic('orbit')+' 共享牌桌'
+   bt(k,t,'',t,'aria-pressed="'+(k===(onHome?'home':'table'))+'"')).join(''):ic('orbit')+' '+accessLabel()
  const items=host()?(data.can_restart?tool('restart','reset','重启众弈'):'')+tool('models','settings','模型库')+
   tool('rooms','list','对局记录')+(room?tool('share','people',data.share.room?'共享中':'局域网共享'):'')+
   (room&&!onHome?tool('new','plus','开局'):''):bt('logout',ic('back')+'退出','textbtn')
@@ -111,7 +115,7 @@ function menu(){
  return `<div class="roomtop row">${bt('new',ic('plus')+'开一局','btn fill primary')}${tool('search','search','搜索对局','outline')}</div><div class="scroll fill"><h3>进行中的对局</h3>${data.rooms.filter(r=>!r.done).map(row).join('')||'<p class="muted label">暂无进行中的对局</p>'}<h3>历史记录</h3>${data.rooms.filter(r=>r.done).map(row).join('')}</div>`
 }
 function sidebar(){
- return `<aside class="rooms col">${host()?menu():'<h2>共享房间</h2><p class="room cut">'+esc(room.title)+'</p><div class="fill"></div>'}<div class="footuser row">${av(-1,36)}<div class="fill"><b>${host()?'本地房主':data.access==='player'?'参与者':'旁观者'}</b><div class="small">${host()?'本机存档':'局域网连接'}</div></div>${host()?tool('models','settings','模型库'):''}</div></aside>`
+ return `<aside class="rooms col">${host()?menu():'<h2>共享房间</h2><p class="room cut">'+esc(room.title)+'</p><div class="fill"></div>'}<div class="footuser row">${av(-1,36)}<div class="fill"><b>${host()?'本地房主':accessLabel()}</b><div class="small">${host()?'本机存档':'局域网连接'}</div></div>${host()?tool('models','settings','模型库'):''}</div></aside>`
 }
 function switcher(){
  return textbtn('details','people','成员')+
@@ -126,7 +130,7 @@ function author(i){
 function modelTag(i,credit){
  if(i<0)return ''
  const s=room.seats[i],id=roomModels()[i],m=members[s.avatar]||members[i%members.length]
- const label=credit?bindingLabel(credit):s.human?'真人':s.demo?'演练':id||'AI'
+ const label=credit?bindingLabel(credit):s.human?'真人':s.demo?'演练':s.display||id||'AI'
  return `<span class="model cut" style="--mc:${m[4]};--mb:${m[5]}">${esc(label)}</span>`
 }
 function message(e){
@@ -151,8 +155,9 @@ function historyBar(){
 function play(){
  if(cursor!==null)return bt('live',ic('arrow')+'返回最新','btn primary')
  if(room.result)return host()&&games.includes(kind(room.mode))?bt('again',ic('reset')+'再来一局','btn outline'):''
- if(room.task&&!room.error)return bt('act',ic('hand')+'轮到你了','btn primary')
- if(!host())return '<span class="small">'+(data.running?'进行中':'等待房主')+'</span>'
+ if(room.task&&(!room.error||data.access==='director'))return bt('act',ic('hand')+'轮到你了','btn primary')
+ if(room.waiting_player)return '<span class="small">等待真人行动</span>'
+ if(!host()&&data.access!=='director')return '<span class="small">'+(data.running?'进行中':'等待房主')+'</span>'
  if(data.running)return bt('pause',ic('pause')+'暂停','btn primary')
  return `<div class="row play">${bt(room.error?'step':'auto',ic('play',14)+(room.error?'重试本步':room.order==='manual'&&room.mode==='chat'?'下一位':room.calls?'继续':'开始'),'btn primary')}${tool('step','next','单步推进','outline')}</div>`
 }
@@ -162,6 +167,7 @@ function status(){
  return room.result||room.phase+(data.running?' · 进行中':room.task?' · 等待行动':room.next>=0?' · 下一位 '+(room.next+1)+' 号':'')
 }
 function errorBox(){
+ if(data.access==='director'&&room.error)return '<p class="small">'+esc(room.error)+'</p>'
  return room.error?bt('repair',ic('info')+'<span class="cut">'+esc(room.error)+'</span>','alert errorbox wide','处理异常'):''
 }
 function timing(t){
@@ -182,7 +188,7 @@ function meter(){
  return '<p class="small">'+values.join(' · ')+'</p>'+timing(room.timing)+timing(room.shot_timing)
 }
 function details(){
- return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div>${room.rules?'<details><summary>本局规则</summary><p class="small">'+esc(room.rules)+'</p></details>':''}<div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${s.role||''} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
+ return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div>${room.intervened?'<p class="small">本局有人工接管记录</p>':''}${room.hand?'<p>我的手牌 · '+room.hand.map(esc).join('、')+'</p>':''}${room.hands?room.hands.map((h,i)=>'<p>'+(i+1)+' 号 · '+h.map(esc).join('、')+'</p>').join(''):''}${room.rules?'<details><summary>本局规则</summary><p class="small">'+esc(room.rules)+'</p></details>':''}<div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${s.role||''} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
  <div class="rule"></div><div class="controls"><div class="spread"><h2>${esc(cursor===null&&!room.result?room.phase:status())}</h2>${host()&&!room.result?tool('options','settings','房间设置'):''}</div>${errorBox()}${play()}${historyBar()}${textbtn('export','note','导出当前记录')}</div>
  ${host()?`<div class="footstats"><div class="cost spread"><div><small>调用 · ${room.tokens.toLocaleString()} tokens</small><strong>${room.calls} / ${room.limit}</strong></div><div><small>已知费用</small><strong>${'¥ '+room.cost.toFixed(6)+(room.unknown?' + 待核对':'')}</strong></div></div>${meter()}</div>`:''}`
 }
@@ -209,7 +215,7 @@ function compare(){
  <div class="bfoot"><div class="wrap spread">${historyBar()||'<span></span>'}${play()}${room.mayChat?textbtn('write','chat','插话'):textbtn('details','settings','控制')}</div>${errorBox()}</div></main>`
 }
 function seatModel(i){
- if(!host())return ''
+ if(!host())return room.seats[i].display?'<small class="seatModel cut">'+esc(room.seats[i].display)+'</small>':''
  const label=roomModels()[i],model=data.models.find(m=>m.label===label)
  const full=model?.model||bindingLabel(label)
  const title=model&&full!==label?label+' · '+full:full
@@ -221,12 +227,12 @@ function stage(){
  const seats=room.seats.map((s,i)=>{
   const [x,y]=positions[n]?.[i]||position(n,i)
   const alive=cursor===null?s.alive:e?.alive?.includes(i)
-  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${room.sheriff===i&&cursor===null?'警长 · ':''}${alive?esc(s.name):'出局'}${s.role?' · '+s.role:''}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
+  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${room.my_seat===i?'我 · ':''}${room.sheriff===i&&cursor===null?'警长 · ':''}${alive?esc(s.name):'出局'}${s.role?' · '+s.role:''}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
  }).join('')
  return `<main class="scene c"><section class="theatre"><div class="night">${night}</div><div class="stagebar spread"><div class="fill"><div class="row">${switcher()}</div><h1>${esc(room.title)}</h1></div>${bt('log',ic('list')+'记录','btn glass')}</div>
  <div class="orbitspace"><div class="orbit ${n===6?'six':''} seats${n} ${n>6?'many':''}" style="--rows:${Math.ceil(n/2)}">${seats}<div class="quote ${data.running?'playing':''}"><div class="wave">${[6,12,9,18,12,21,15,8,14,10,5].map((h,j)=>`<i style="--h:${h}px;--d:-${j*.23}s"></i>`).join('')}</div><b class="gold">${room.error&&cursor===null?'行动已暂停':e?esc(author(e.seat)):'准备就绪'}</b>${room.error&&cursor===null?errorBox():'<p>'+esc(e?.text||'开始后将在这里显示发言')+'</p>'}<span class="small">${esc(status())}</span></div></div></div>
- <div class="deck center">${tool('prev','prev','上一条')}${play()}${tool('next','next','下一条')}${room.mayChat?textbtn('write','chat','插话'):tool('details','settings','控制')}</div></section>
- <aside class="log"><div class="spread loghead"><h2>发言记录</h2>${textbtn('details','people','成员与控制')}</div>${errorBox()}<div class="scroll stream">${transcript()}</div>${room.mayChat?composer():''}</aside></main>`
+ <div class="deck center">${!room.task?tool('clean','eye','纯净观战'):''}${tool('prev','prev','上一条')}${play()}${tool('next','next','下一条')}${room.mayChat?textbtn('write','chat','插话'):tool('details','settings','控制')}</div></section>
+ <button type="button" class="btn glass returnControls" data-act="clean">退出纯净观战</button><aside class="log"><div class="spread loghead"><h2>发言记录</h2>${textbtn('details','people','成员与控制')}</div>${errorBox()}<div class="scroll stream">${transcript()}</div>${room.mayChat?composer():''}</aside></main>`
 }
 let hunterTimer
 function showHunterWait(){
@@ -242,6 +248,7 @@ function showHunterWait(){
 }
 const FOLLOW_TOLERANCE_PX=2
 function render(fresh=false){
+ if(!room||lobby||room.task||room.error)document.body.classList.remove('clean')
  const old=$('.stream,.sheet'),focus=document.activeElement
  const name=focus?.dataset?.act,selection=focus?.selectionStart,typing=focus?.tagName==='TEXTAREA'&&!modal.open
  // Once innerHTML detaches the old element its scrollTop reads as zero.
@@ -383,7 +390,8 @@ function newRoom(k=2,o={}){
  ${wolf?select('参与人数','count',data.boards.map(b=>opt(b.size,b.size+' 人 · '+b.wolves+' 狼 '+b.gods.length+' 神 '+b.civilians+' 民'+(b.size>12?' · 实验':''),b.size===n)).join('')):''}
  ${wolf&&data.gods?boardEditor():''}
  <label class="row seatOrder" ${data.can_shuffle?'':'hidden'}><input type="checkbox" name="shuffle" ${o.shuffle===false?'':'checked'}>随机座号 · 同房上局的角色换座</label>
- <p class="small" id="rules"></p><p class="small">最多一席真人。开局后点开始才会调用模型。仅离线演练时不收费。</p>
+ <label class="row seatOrder"><input type="checkbox" name="remote_only" ${o.remote_only?'checked':''}>所有真人通过邀请入座</label>
+ <p class="small" id="rules"></p><p class="small">可选择多个真人。默认由桌面操作名单中的首位真人，其余通过局域网邀请。开局后点开始才会调用模型。仅离线演练时不收费。</p>
  ${cards}<details><summary>预算与输出限制</summary>${limits(o)}${number('单次最大输出 token','output',o.output??800,128,8192)}<label><input name="local" type="checkbox" ${o.local?'checked':''}> 仅允许本机模型</label></details>
  <p class="small" id="estimate"></p>${submit('创建对局','primary wide')}`),true)
  if(wolf&&data.gods)$('#create').drafts=o.board?{[n]:o.board}:{}
@@ -401,18 +409,26 @@ function estimate(){
  if(!form.customLimit)form.elements.limit.value=used.length?DEFAULT_LIMIT:REHEARSAL_LIMIT
  $('#estimate').textContent=used.length?'服务　'+used.map(m=>new URL(m.url).hostname).join('、')+'。多人局容易触及调用上限，请确认预算。':'无外部请求 · 离线演练最多 '+form.elements.limit.value+' 步'
 }
+function grantPanel(s){
+ modal.shared=s.room
+ return '<p class="small">单次邀请码 15 分钟有效。领取后本标签页可重连 12 小时。桌面未参赛时可单独邀请全知观众和导演。</p>'+
+ s.grants.map(g=>`<div class="spread"><b class="cut">${esc(g.title)}${g.claimed?' · 已领取':''}</b>
+ ${bt('issue:'+g.role,g.invite||g.claimed?'重发':'邀请','btn outline')}${g.claimed||g.invite?bt('revoke:'+g.role,'撤销','textbtn'):''}</div>
+ ${g.invite?'<code data-invite="'+g.role+'">'+esc(g.invite)+'</code>':''}`).join('')
+}
 async function share(){
  const s=data.share
  if(s.room){
   popup('局域网共享',`<h3>${esc(data.rooms.find(r=>r.id===s.room)?.title)}</h3><p>同一局域网浏览器打开</p><code>${esc(s.url)}</code>
-  <p>旁观口令</p><code>${esc(s.watch)}</code><p>参与口令</p><code>${esc(s.player)}</code>
-  <p class="small">参与者与桌面共用同一个真人席位。请只把参与口令交给该玩家。关闭共享后两种口令立即作废。</p>
+  <p>旁观口令</p><code>${esc(s.watch)}</code>
+  ${s.grants?grantPanel(s):'<p>参与口令</p><code>'+esc(s.player)+'</code>'}
+  <p class="small">请只将个人邀请码交给本人。关闭共享使所有口令立即作废。</p>
   <details><summary>核对本次自签名证书 SHA-256 指纹</summary><code>${s.fingerprint}</code></details>${bt('closeShare','关闭共享','btn primary wide')}`)
   return
  }
  if(!room)return note('请先创建房间')
  const {ips}=await action('addresses')
- popup('共享当前房间',panel('share',`<h3>${esc(room.title)}</h3><p>仅共享这一间房，网页不能管理模型或获取密钥。参与者可以插话或操作本局真人席位。请在可信网络使用。</p>
+ popup('共享当前房间',panel('share',`<h3>${esc(room.title)}</h3><p>仅共享这一间房，网页不能管理模型或获取密钥。本房桌游支持分席邀请，开通后逐人发码。请在可信网络使用。</p>
  ${select('监听地址','ip',[...ips,'127.0.0.1'].map(ip=>opt(ip,ip+(ip==='127.0.0.1'?' · 仅本机测试':''))).join(''))}
  <p class="small">浏览器可能提示自签名证书。先核对主机显示的证书指纹。退出桌面程序后共享停止。</p>${submit('开启共享','primary wide')}`))
 }
@@ -463,9 +479,21 @@ async function dispatch(key){
  const [a,arg]=key.split(':'),i=Number(arg||0)
  switch(a){
  case 'expenses':await showExpenses();break
+ case 'issue':case 'revoke':{
+  const s=data.share,g=s.grants.find(x=>x.role===arg)
+  if(!g||modal.shared!==s.room)throw Error('共享已变化，请重新打开')
+  if(!confirm((a==='issue'?'签发':'撤销')+'「'+g.title+'」？原邀请和连接立即失效。'+(arg==='director'?'导演能查看全局、启动计费操作和接管异常 AI。':'')))break
+  await action(a,{role:arg,shared:s.room})
+  await sync()
+  await share()
+  break}
  case 'support':await change('support',{side:room.myVote===i?-1:i});note('支持票仅表示偏好，不影响裁判评分');break
  case 'room':lobby=false;modal.close();roomId=arg;view='self';await sync(true);break
  case 'rooms':roomDirectory();break
+ case 'clean':{
+  const active=document.body.classList.toggle('clean')
+  $(active?'.returnControls':'.deck [data-act=clean]')?.focus({preventScroll:true})
+  break}
  case 'search':popup('查找房间',input('搜索','query')+'<div id="results"></div>');$('input[name=query]').dispatchEvent(new Event('input',{bubbles:true}));$('input[name=query]').focus();break
  case 'resetBoard':{
   const f=$('#create')
@@ -510,7 +538,7 @@ async function dispatch(key){
  case 'live':move(room.events.length);break
  case 'export':{
   const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([room.title+'\n\n'+lines().map(e=>'#'+e.id+' '+e.phase+' · '+author(e.seat)+'\n'+e.text).join('\n\n')],{type:'text/plain;charset=utf-8'}))
+  link.href=URL.createObjectURL(new Blob([room.title+'\n\n'+lines().map(e=>'#'+e.id+' '+e.phase+' · '+author(e.seat)+(e.credit?' · '+bindingLabel(e.credit):'')+'\n'+e.text).join('\n\n')],{type:'text/plain;charset=utf-8'}))
   link.download='PolyTable-'+room.id+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);break}
  case 'repair':{
   const seat=room.next
@@ -560,7 +588,11 @@ async function submitForm(form){
  const f=new FormData(form)
  switch(form.id){
  case 'expenses':case 'limits':await showExpenses(form);break
- case 'login':token=f.get('token').trim();await connect();break
+ case 'login':
+  token=f.get('token').trim()
+  if(token.startsWith('in.'))token=(await api('claim',{})).token
+  await connect();break
+ case 'disclosure':await change('disclosure',{...clubContext(),policy:{models:f.get('visibility'),ask:f.has('ask'),tell:f.has('tell')}});note('设置将从下局生效');break
  case 'newClub':await openClub((await action('newClub',{name:f.get('name')})).club);break
  case 'character':await action('member',{...clubContext(),active:f.has('active'),seat:seatValue(f,'')});await sync();characterLibrary();break
  case 'bind':await change('bind',{current:f.get('current'),seat:+f.get('seat'),model:f.get('model'),scope:f.get('scope')});break
@@ -569,6 +601,7 @@ async function submitForm(form){
   const mode=f.get('mode')
   const seats=Array.from(form.querySelectorAll('fieldset:not([disabled])'),(_,i)=>seatValue(f,i))
   const setup={mode,seats,...(data.can_shuffle?{shuffle:f.has('shuffle')}:{}),title:f.get('title'),order:f.get('order')||'round',blind:f.has('blind'),rounds:+f.get('rounds')||1,limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output'),local:f.has('local')}
+  if(data.running_ids)setup.remote_only=f.has('remote_only')
   if(mode==='wolf'&&data.gods)setup.board=boardValues(form)
   await change('create',{...clubContext(),setup});break}
  case 'limit':await change('limit',{limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output')});break
