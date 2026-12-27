@@ -8,6 +8,7 @@ import certifi
 from urllib.parse import urlsplit
 from typing import Literal
 import httpx
+import completion
 from pydantic import Field
 from engine import Spec, check, nomination, PAIRS
 
@@ -162,7 +163,7 @@ async def models(m,key=None):
     return sorted(ids,key=str.casefold)
 
 
-async def request(m, messages, maximum, key=None):
+async def request(m, messages, maximum, key=None, diagnostic=None):
     ollama = m["protocol"]=="ollama"
     url=m["url"]
     if ollama:
@@ -180,39 +181,13 @@ async def request(m, messages, maximum, key=None):
             data["thinking"]={"type":"enabled" if m.get("thinking") else "disabled"}
         if m["stream"]:
             data["stream_options"]={"include_usage":True}
-    text = ""
-    usage = (None,None)
+    diag={} if diagnostic is None else diagnostic
+    diag.update(stream=m["stream"],finish="none",chars=0,terminal=False)
     async with httpx.AsyncClient(timeout=httpx.Timeout(90,connect=12),trust_env=False,verify=tls_context()) as client:
         async with client.stream("POST",url,json=data,headers=headers) as res:
+            diag["http"]=res.status_code
             await check_completion_response(res)
-            async def chunks():
-                if not m["stream"]:
-                    yield json.loads(await res.aread())
-                    return
-                async for line in res.aiter_lines():
-                    if not line.strip() or line.startswith((":", "event:")):
-                        continue
-                    if not ollama and not line.startswith("data:"):
-                        continue
-                    part=line.removeprefix("data:").strip()
-                    if part=="[DONE]":
-                        return
-                    yield json.loads(part)
-            async for obj in chunks():
-                if obj.get("error"):
-                    raise ValueError("模型返回错误，请检查模型参数")
-                if ollama:
-                    text+=obj.get("message",{}).get("content") or ""
-                    if obj.get("done"):
-                        usage=(obj.get("prompt_eval_count"),obj.get("eval_count"))
-                else:
-                    if obj.get("usage"):
-                        usage=(obj["usage"].get("prompt_tokens"),obj["usage"].get("completion_tokens"))
-                    if obj.get("choices"):
-                        choice=obj["choices"][0]
-                        text+=(choice.get("delta") or choice.get("message") or {}).get("content") or ""
-                check(len(text)<=100000,"回复过长")
-    return text.strip(),usage
+            return await completion.read(res,m["stream"],ollama,diag)
 
 
 def decode(r, text):

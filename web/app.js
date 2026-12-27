@@ -147,10 +147,11 @@ function play(){
  if(!host())return '<span class="small">'+(data.running?'进行中':'等待房主')+'</span>'
  if(data.active&&data.active!==room.id)return bt('room:'+data.active,'查看运行中的房间','btn outline')
  if(data.running)return bt('pause',ic('pause')+'暂停','btn primary')
- return `<div class="row play">${bt('auto',ic('play',14)+(room.error?'重试':room.order==='manual'&&room.mode==='chat'?'下一位':room.calls?'继续':'开始'),'btn primary')}${tool('step','next','单步推进','outline')}</div>`
+ return `<div class="row play">${bt(room.error?'step':'auto',ic('play',14)+(room.error?'重试本步':room.order==='manual'&&room.mode==='chat'?'下一位':room.calls?'继续':'开始'),'btn primary')}${tool('step','next','单步推进','outline')}</div>`
 }
 function status(){
  if(cursor!==null)return '回放 · '+lines().at(-1)?.phase
+ if(room.error)return room.phase+' · 已暂停'+(room.next>=0?' · 待重试 '+(room.next+1)+' 号':'')
  return room.result||room.phase+(data.running?' · 进行中':room.task?' · 等待行动':'')
 }
 function errorBox(){
@@ -418,7 +419,7 @@ async function dispatch(key){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([room.title+'\n\n'+lines().map(e=>'#'+e.id+' '+e.phase+' · '+author(e.seat)+'\n'+e.text).join('\n\n')],{type:'text/plain;charset=utf-8'}))
   link.download='TableChorus-'+room.id+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);break}
- case 'repair':popup('需要处理','<p>'+esc(room.error)+'</p>'+bt('options','调整设置','btn outline')+(room.task?bt('act','手动接管','btn primary'):'')+bt('step','重试','btn outline'));break
+ case 'repair':popup('需要处理','<p>'+esc(room.error)+'</p>'+bt('step','仅重试本步','btn primary')+bt('options','调整设置','btn outline')+(room.task?bt('act','手动接管','btn primary'):'')+bt('step','重试','btn outline'));break
  case 'act':act();break
  case 'options':options();break
  case 'end':popup('提前结束','<p>将保存已有记录，不判定胜负。此操作不能撤销。</p>'+bt('finish','确认结束','btn primary'));break

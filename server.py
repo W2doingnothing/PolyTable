@@ -1,4 +1,5 @@
 import asyncio
+from copy import deepcopy
 import json
 import secrets
 import socket
@@ -85,7 +86,8 @@ class Talk:
         self.revoked=0
         for r in self.rooms.values():
             if r["records"] and r["records"][-1]["status"]=="未完成":
-                r.update(unknown=True,error="上次调用中断，请核对消耗后重试")
+                r["records"][-1]["status"]="中断"
+                r.update(unknown=True,error="上次调用中断，进度已保留，请核对消耗后重试")
 
     def save(self,key,value):
         with self.db:
@@ -207,6 +209,13 @@ class Talk:
             r["cost"]+=cost
             entry["cost"]=cost
 
+    def commit_turn(self,r,action):
+        # Only publish the candidate once the entire turn is durable.
+        candidate=deepcopy(r)
+        game.accept(candidate,action)
+        self.persist(candidate)
+        r.update(candidate)
+
     async def run(self,r,auto):
         try:
             while r["queue"]:
@@ -216,6 +225,7 @@ class Talk:
                 model=self.model_for(r,i)
                 if r["calls"]>=r["limit"] or r["budget"] and (r["unknown"] or r["cost"]>=r["budget"]):
                     r["error"]="达到调用或费用上限，或用量未知。请调整限额后继续。"
+                    self.persist(r)
                     break
                 req=game.prompt(r)
                 if r["attempts"]:
@@ -225,41 +235,66 @@ class Talk:
                 r["calls"]+=1
                 r["error"]=""
                 started=time.monotonic()
-                self.persist(r)
+                try:
+                    self.persist(r)
+                except sqlite3.Error:
+                    r["records"].pop()
+                    r["calls"]-=1
+                    r["error"]="无法写入调用检查点，本次未请求模型"
+                    break
+                diag={}
                 try:
                     if model:
-                        text,usage=await asyncio.wait_for(providers.request(model,req,r["output"]),MODEL_TIMEOUT)
+                        text,usage=await asyncio.wait_for(providers.request(model,req,r["output"],diagnostic=diag),MODEL_TIMEOUT)
+                        diag.pop("reported",None)
                         self.charge(r,record,model,usage)
                         action=providers.decode(r,text)
                     else:
                         await asyncio.sleep(.15)
                         action=providers.rehearsal(r)
-                    game.accept(r,action)
-                    record["status"]="完成"
+                    if asyncio.current_task().cancelling():
+                        raise asyncio.CancelledError
+                    record.update(diag,status="完成")
+                    record["ms"]=round((time.monotonic()-started)*1000)
+                    self.commit_turn(r,action)
                 except asyncio.CancelledError:
                     record["status"]="已取消"
+                    r["error"]="已取消，当前行动未提交，可重试"
                     if model:
                         r["unknown"]=True
                     raise
                 except Exception as exc:
                     record["status"]="失败"
                     r["attempts"]+=1
+                    if "reported" in diag:
+                        self.charge(r,record,model,diag.pop("reported"))
                     if model and "usage" not in record:
                         r["unknown"]=True
                     if type(exc) is ValueError:
                         msg=str(exc)
                     elif isinstance(exc,(httpx.TimeoutException, TimeoutError)):
                         msg="模型请求超时"
+                    elif isinstance(exc,httpx.TransportError):
+                        msg="模型网络连接中断"
+                    elif isinstance(exc,sqlite3.Error):
+                        msg="存档写入失败，请检查磁盘空间"
                     else:
                         msg="模型请求或响应格式异常，请检查连接及协议"
-                    if r["attempts"]>=2 or (r["budget"] and r["unknown"]):
-                        r["error"]=("待裁决 · " if r["stage"]=="judge" else "")+msg
+                    if model or r["attempts"]>=2:
+                        r["error"]=("待裁决 · " if r["stage"]=="judge" else "")+msg+"。已暂停，可重试本次行动"
+                        if model:
+                            r["error"]+=f"（{'流式' if model['stream'] else '非流式'} · {diag.get('finish','none')} · 正文 {diag.get('chars',0)} 字）"
                         break
                     await asyncio.sleep(.35)
                     continue
                 finally:
-                    record["ms"]=round((time.monotonic()-started)*1000)
-                    self.persist(r)
+                    if record["status"]!="完成":
+                        diag.pop("reported",None)
+                        record.update(diag,ms=round((time.monotonic()-started)*1000))
+                        try:
+                            self.persist(r)
+                        except sqlite3.Error:
+                            r["error"]="无法写入存档，已暂停，请检查磁盘后重试"
                 if not auto or r["order"]=="manual" and r["mode"]=="chat" or not r["queue"]:
                     break
                 if r["queue"][0]==r["human"]:
@@ -267,7 +302,7 @@ class Talk:
                 await asyncio.sleep(ORDER_DELAY)
         finally:
             self.active=self.worker=None
-            self.persist(r)
+            self.signal()
 
     def release_key(self,ref):
         if ref and all(m.get("ref")!=ref for m in self.models.values()):
@@ -404,10 +439,13 @@ class Talk:
                 self.configure(r)
                 self.active=r["id"]
                 self.worker=asyncio.create_task(self.run(r,a=="auto"))
+                self.signal()
+                return {}
             elif a=="act":
                 task=game.public_room(r,access,d.get("view","self")).get("task")
                 check(task,"当前不允许行动")
-                game.accept(r,d["value"])
+                self.commit_turn(r,d["value"])
+                return {}
             elif a=="limit":
                 cfg=game.Setup.model_validate({**{k:r[k] for k in game.Setup.model_fields},
                      "budget":d["budget"],"limit":d["limit"]})
