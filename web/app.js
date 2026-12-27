@@ -554,7 +554,7 @@ async function dispatch(key){
  case 'end':popup('提前结束','<p>将保存已有记录，不判定胜负。此操作不能撤销。</p>'+bt('finish','确认结束','btn primary'));break
  case 'finish':await change('end');break
  case 'restart':
-  if(data.active||data.share?.room||draft.trim()){
+  if(data.active||data.planning?.length||data.share?.room||draft.trim()){
    popup('重启众弈？','<p>已提交的进度会保留。重启将中断当前请求、关闭共享并清空未发送的草稿，已发生的调用可能计费。</p><div class="spread">'+bt('close','取消','btn outline')+bt('restartNow','确认重启','btn primary')+'</div>')
    break
   }
@@ -594,6 +594,7 @@ async function submitForm(form){
   token=f.get('token').trim()
   if(token.startsWith('in.'))token=(await api('claim',{})).token
   await connect();break
+ case 'program':case 'post':case 'organizer':await submitActivity(form,f);break
  case 'profile':case 'memoryNote':await saveJournal(form,f);break
  case 'disclosure':await change('disclosure',{...clubContext(),policy:{models:f.get('visibility'),ask:f.has('ask'),tell:f.has('tell')}});note('设置将从下局生效');break
  case 'newClub':await openClub((await action('newClub',{name:f.get('name')})).club);break

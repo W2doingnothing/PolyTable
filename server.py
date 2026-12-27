@@ -25,6 +25,7 @@ import billing
 import ledger
 import sharing
 import growth
+import activities
 import werewolf
 from version import VERSION
 
@@ -91,6 +92,8 @@ class Talk:
         self.invites=sharing.Invitations()
         self.lan=None
         self.workers={}
+        self.plans={}
+        self.finish_after=set()
         self.inflight={}
         self.capacity_changed=asyncio.Event()
         self.active=None
@@ -159,8 +162,8 @@ class Talk:
                           portraits=portraits.catalog(self.db,group["id"]),portrait_side=portraits.SIDE,
                           portrait_limit=portraits.MAX_PORTRAITS,portrait_name=portraits.MAX_NAME,
                           standings=characters.standings(rooms,group["id"]),
-                          running_ids=sorted(self.running()),running_club=self.rooms.get(self.active,{}).get("club"),
-                          club={k:v for k,v in group.items() if k not in ("journals","journal_log")},clubs=[dict(id=g["id"],name=g["name"]) for g in self.directory.items.values()],
+                          planning=sorted(self.plans),running_ids=sorted(self.running()),running_club=self.rooms.get(self.active,{}).get("club"),
+                          club={k:v for k,v in group.items() if k not in ("journals","journal_log","plan","past_plans","lobby","gm_log")},clubs=[dict(id=g["id"],name=g["name"]) for g in self.directory.items.values()],
                           can_shuffle=True,can_fx=True,can_import=self.directory.can_import(),logos=clubs.LOGOS,can_sync_logo=self.shortcut is not None,
                           gods=werewolf.GODS, boards=[werewolf.recommendation(n) for n in range(werewolf.QUICK,werewolf.MAX_SEATS+1)],
                           presets=group["members"],active=self.active,can_restart=self.restart is not None)
@@ -255,10 +258,18 @@ class Talk:
             await task
             self.lan=None
 
+    async def stop_programs(self):
+        tasks=list(self.plans.values())
+        for job in tasks:
+            job.cancel()
+        await asyncio.gather(*tasks,return_exceptions=True)
+        self.plans.clear()
+
     async def shutdown(self):
         self.owner=""
         self.signal()
         await self.stop_share()
+        await self.stop_programs()
         tasks=list(self.workers.values())
         for task in tasks:
             task.cancel()
@@ -473,7 +484,7 @@ class Talk:
             self.save("presets",updated)
             self.presets=updated
             return {"character":seat["character"]}
-        check(not self.active,"请先暂停对局")
+        check(not self.active and not self.plans,"请先暂停对局和自动计划")
         if a=="suggest":
             label=d["model"]
             if label=="demo":
@@ -495,6 +506,7 @@ class Talk:
             check(not any(s["model"]==label for s in self.presets),"请先在角色库中更换绑定的模型")
             check(not any(s["model"]==label for g in self.directory.items.values() for s in g["members"]),
                   "请先更换房内角色绑定的模型")
+            check(not any(g.get("presenter")==label for g in self.directory.items.values()),"请先更换房间主持")
             check(not any(label in m.get("backups",[]) for m in self.models.values()),"请先移除备用模型引用")
             updated=self.models.copy()
             m=updated.pop(label)
@@ -581,6 +593,7 @@ class Talk:
         if group:
             check(group["revision"]==pending[4],"相关角色资料变化，请重新确认")
             growth.revoke(group,rid)
+            activities.invalidate(group,rid)
             group["revision"]+=1
         try:
             with self.db:
@@ -613,6 +626,11 @@ class Talk:
                      sharing.player(access) and a=="act" or
                      access=="director" and a in ("pause","step","auto","act"))
             check(allowed and d.get("id") and d["id"]==self.share.get("room"),"没有操作权限")
+        if a in activities.ACTIONS:
+            return await activities.command(self,d)
+        if a in ("member","create","editJournal","reflect","addPortrait","saveBoard","disclosure",
+                 "deleteClub","previewClub","limits"):
+            check(d.get("club") not in self.plans,"请先暂停本房计划")
         if a in ("issue","revoke"):
             check(self.share.get("room") and d["shared"]==self.share["room"],"共享已变更")
             shared=self.rooms[d["shared"]]
@@ -634,6 +652,7 @@ class Talk:
             self.signal()
             return {}
         if a=="pauseAll":
+            await self.stop_programs()
             tasks=list(self.workers.values())
             for task in tasks:
                 task.cancel()
@@ -655,7 +674,7 @@ class Talk:
             self.signal()
             return {}
         if a in ("previewImport","importModels"):
-            check(not self.active,"请先暂停对局")
+            check(not self.active and not self.plans,"请先暂停对局和自动计划")
             if a=="previewImport":
                 return self.directory.preview(self.models)
             self.models=self.directory.transfer(self.models,d["confirm"])
@@ -712,6 +731,11 @@ class Talk:
         r=self.rooms[d["id"]]
         if host and "club" in d:
             check(r.get("club",self.directory.select("")["id"])==d["club"],"对局不属于当前房间")
+        if r.get("club") in self.plans:
+            if a=="pause" and r["id"] in self.workers:
+                await activities.stop(self,r["club"])
+                return {}
+            check(a=="share","请先暂停本房计划")
         if a in ("previewDelete","deleteRoom"):
             return self.delete_room(r,d)
         if a=="share":
@@ -930,7 +954,7 @@ def make_app(talk,lan,origin):
 
     @app.get("/{asset}")
     async def assets(asset:str):
-        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js","ledger.js","growth.js",
+        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js","ledger.js","growth.js","activities.js",
                           *(f"logo-{key}.svg" for key in clubs.LOGOS)):
             raise HTTPException(404)
         return FileResponse(ROOT/asset)

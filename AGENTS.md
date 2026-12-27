@@ -59,3 +59,4 @@
 - 0.2.4 的 server.Talk.workers 按对局维护任务，running() 用于所有整房互斥判断。ledger.preflight 至 clubs.store 的请求预留禁止 await。账目随存档同事务更新，独立模型操作走 auxiliary。删除仅保留不含身份的费用数值，整房删除同时解除房间关联。tests/test_ledger.py 验证多房争用、取消与失败计费。
 - sharing.py 管理分席、临时授权和模型可见范围。局域网只投影共享局，邀请码与会话不落盘。更改投影须同步核对 WebSocket 版本、导出、手牌及动作票据，保留 tests/test_sharing.py 和 tests/browser.cjs 多浏览器回归。
 - growth.py 按房间和角色提取记忆、统计事实和追踪成长来源。web/growth.js 复用角色弹窗。删除比赛必须在同一事务中执行 growth.revoke。tests/test_growth.py 仅用临时库。
+- activities.py 调度每房独立的显式计划，web/activities.js 复用原有弹窗、成员和提交入口。运行授权仅驻内存。测试 tests/test_activities.py。停止要同时处理计划与工作任务。

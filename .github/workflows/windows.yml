@@ -47,6 +47,7 @@ jobs:
           node --check web/boards.js
           node --check web/ledger.js
           node --check web/growth.js
+          node --check web/activities.js
           node --check scripts/render-icons.cjs
       - name: Browser regression
         run: |

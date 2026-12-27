@@ -55,9 +55,10 @@ function roomDirectory(){
 }
 function management(){
  const g=data.club
- popup('管理 · '+esc(g.name),`<div class="gmRow">${ic('spark',24)}<div><b>${esc(g.gm)} · 中立管理员</b><p class="small">程序主持 · 随机发牌与规则裁决</p></div></div>`+
+ popup('管理 · '+esc(g.name),`<div class="gmRow">${ic('spark',24)}<div><b>${esc(g.gm)} · 中立管理员</b><p class="small">${g.presenter&&g.presenter!=='demo'?esc(g.presenter)+' 播报':'程序主持'} · 程序裁决</p></div></div>`+
    (room?bt('details',ic('settings')+'对局控制与模型交接','btn outline wide'):'')+
-   (data.running_ids?.length?bt('pauseAll','暂停全部 · '+data.running_ids.length+' 局','btn outline wide'):'')+
+   bt('meeting','房间大厅与对战计划','btn outline wide')+
+   (data.running_ids?.length||data.planning?.length?bt('pauseAll','暂停全部','btn outline wide'):'')+
    bt('disclosure','模型知情范围','btn outline wide')+
    bt('expenses',ic('list')+'费用中心与限额','btn outline wide')+
    bt('models',ic('cols')+'模型库','btn outline wide')+
@@ -80,6 +81,7 @@ async function openClub(id){
 }
 async function clubAction(a,arg){
  switch(a){
+ case 'meeting':case 'saveLineup':case 'useLineup':case 'stopPlan':case 'resumePlan':case 'finishPlan':case 'skipRound':case 'playLineup':await activityAction(a);break
  case 'home':lobby=true;render();break
  case 'table':if(room){lobby=false;render()}else newRoom(2);break
  case 'clubs':roomDirectory();break
@@ -124,7 +126,7 @@ function lobbyView(){
  <div class="clubGrid"><div class="mainCol"><section class="poster">${covers[Number(rival)]}
  <div class="overline">${ic(icons[mode])} ${active?'本房对局 · 进行中':'推荐玩法 · 12 人预女猎白'}</div>
  <h2>${names[mode]}</h2><p class="cut">${active?esc(active.title):'6–18 人 · 随机身份 · 真人与 AI 同桌'}</p>
- <div class="row">${start}${bt('rooms',ic('clock')+'对局记录','btn glass')}</div></section>
+ <div class="row">${start}${bt('meeting',ic('clock')+(data.planning?.includes(g.id)?'计划运行中':'大厅与计划'),'btn glass')}</div></section>
  <div class="spread crewHead"><h2>${crew.length?'房间角色':'演练阵容'} <small>${crew.length?crew.length+' 位':'示例'}</small></h2>${textbtn('characters','people','管理角色')}</div>
  <section class="crew">${roster} </section>
  <div class="pair extras">${bt('new:3',ic('swords',23)+'<span class="fill"><b>三军争衡</b><small>3 人 · 回合卡牌</small></span>'+ic('arrow'),'matchRow')+bt('manage',ic('spark',23)+'<span class="fill"><b>'+esc(g.gm)+' · 主持</b><small>本房管理</small></span>'+ic('arrow'),'matchRow')}</div></div>
