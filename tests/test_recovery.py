@@ -1,6 +1,7 @@
 import asyncio
 import json
 import tempfile
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -155,3 +156,42 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
             await self.run_turn(r)
             self.assertFalse(r["error"])
         self.assertIn(r["result"],("狼人胜利","好人胜利"))
+    async def test_database_commit_failure(self):
+        r=await self.setup_day(False)
+        step,n=r["step"],len(r["events"])
+        save=self.app.persist
+        def fail_turn(candidate):
+            if candidate["step"]!=step:
+                raise sqlite3.OperationalError("fixture")
+            save(candidate)
+        self.replies=[response("确认",False)]
+        with patch.object(self.app,"persist",fail_turn):
+            await self.run_turn(r)
+        self.assertEqual((r["step"],len(r["events"])),(step,n))
+        self.assertIn("存档",r["error"])
+        await self.app.shutdown()
+        self.app=server.Talk(self.tmp.name)
+        r=self.app.rooms[r["id"]]
+        self.assertEqual((r["step"],len(r["events"])),(step,n))
+        self.replies=[response("确认",False)]
+        await self.run_turn(r)
+        self.assertEqual((r["step"],len(r["events"])),(step+1,n+1))
+
+    async def test_real_sse_disconnect_and_split_reasoning(self):
+        class Disconnect(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'
+                raise httpx.RemoteProtocolError("private")
+        r=await self.setup_day(True)
+        prev=len(r["events"])
+        self.replies=[httpx.Response(200,stream=Disconnect())]
+        await self.run_turn(r)
+        self.assertEqual(len(r["events"]),prev)
+        self.assertTrue(r["records"][-1]["interrupted"])
+        self.assertEqual(r["records"][-1]["chars"],7)
+        self.replies=[httpx.Response(200,text="".join(
+            "data: "+json.dumps({"choices":[{"delta":{"content":part}}]})+"\n\n"
+            for part in ("<thi","nk>private","</think>嗯"))+"data: [DONE]\n\n")]
+        await self.run_turn(r)
+        self.assertEqual(r["events"][-1]["text"],"嗯")
+        self.assertNotIn("private",str(r["records"]))

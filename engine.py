@@ -2,6 +2,7 @@
 import json
 import secrets
 import characters
+import clash
 from collections import Counter
 from datetime import datetime
 from typing import Literal
@@ -24,7 +25,7 @@ class Seat(Spec):
 class Setup(Spec):
     memory: Literal["arena","jianghu"] = "arena"
     title: str = Field(min_length=1, max_length=120)
-    mode: Literal["chat", "debate", "wolf"]
+    mode: Literal["chat", "debate", "wolf", "clash"]
     seats: list[Seat] = Field(min_length=2, max_length=6)
     rounds: int = Field(3, ge=1, le=20)
     limit: int = Field(60, ge=1, le=500)
@@ -35,7 +36,7 @@ class Setup(Spec):
     local: bool = False
 
 
-STAGES = dict(chat="自由讨论", opening="独立立论", ask="交叉提问", answer="回应质询",
+STAGES = dict(clash="三军争衡",chat="自由讨论", opening="独立立论", ask="交叉提问", answer="回应质询",
               closing="双方结辩", judge="裁判评分", night="夜间行动", day="白天讨论",
               vote="秘密投票", polar="平票发言", revote="再次投票", summary="讨论总结",
               finished="已结束")
@@ -57,9 +58,9 @@ def create(data):
     check(len({s["character"] for s in seats})==len(seats),"同一个角色不能重复入座")
     humans = [i for i, s in enumerate(seats) if s["model"] == "human"]
     check(len(humans) <= 1 and (not humans or mode != "chat"), "群聊可直接插话，其他模式最多一个真人席位")
-    check(mode == "chat" or len(seats) == (6 if mode == "wolf" else 3), "辩论需要两名辩手及裁判，狼人杀需要六人")
+    check(mode == "chat" or len(seats) == (6 if mode == "wolf" else 3), "三军争衡和辩论需要三人，狼人杀需要六人")
     r = dict(**cfg, id=secrets.token_hex(8), human=humans[0] if humans else -1,
-             step=0, stage={"chat":"chat","debate":"opening","wolf":"night"}[mode],
+             step=0, stage={"chat":"chat","debate":"opening","wolf":"night","clash":"clash"}[mode],
              turn=1, queue=list(range(len(seats))), events=[], pending={}, roles=[],
              alive=list(range(len(seats))), tied=[], skips=0, calls=0, tokens=0, cost=0.0,
              unknown=False, records=[], error="", result="", attempts=0)
@@ -68,6 +69,9 @@ def create(data):
             add(r,i,"登场 · "+s["intro"])
     if mode == "debate":
         r["queue"] = [0, 1]
+    if mode == "clash":
+        clash.start(r)
+        add(r,-1,clash.RULES)
     if mode == "wolf":
         r["roles"] = ["狼人"]*2 + ["预言家"] + ["平民"]*3
         secrets.SystemRandom().shuffle(r["roles"])
@@ -83,6 +87,8 @@ def phase(r):
     if r["stage"] != "finished":
         if r["mode"] == "wolf":
             prefix = f"第 {r['turn']} 天 · "
+        if r["stage"] == "clash":
+            prefix = f"第 {r['turn']} / {clash.ROUNDS} 轮 · "
         if r["stage"] == "chat":
             prefix = f"第 {r['turn']} / {r['rounds']} 轮 · "
     return prefix + STAGES[r["stage"]]
@@ -104,7 +110,7 @@ def add(r, seat, text, audience=None):
     r["events"].append(event)
 
 
-def visible(r, seat=-1, god=False):
+def visible(r, seat=-1, god=False, credits=False):
     result = []
     for e in r["events"]:
         private = e["audience"] is not None
@@ -112,6 +118,8 @@ def visible(r, seat=-1, god=False):
             continue
         result.append(dict(id=len(result)+1, private=private, alive=e.get("alive",r["alive"]), **{
             k:e[k] for k in ("seat","text","time","phase")}))
+        if credits and "credit" in e:
+            result[-1]["credit"]=e["credit"]
     return result
 
 
@@ -131,6 +139,8 @@ def check_win(r):
 
 def nomination(r, i):
     phase_id = r["stage"]
+    if phase_id == "clash":
+        return list(range(1,len(clash.options(r))+1))
     if phase_id == "night":
         ban = wolves(r) if i in wolves(r) else [i]
     elif phase_id in ("vote","revote"):
@@ -142,6 +152,8 @@ def nomination(r, i):
 
 def instruction(r):
     i, stage = r["queue"][0], r["stage"]
+    if stage=="clash":
+        return clash.instruction(r)
     if stage == "night":
         return "与狼队私聊并提名击杀对象" if i in wolves(r) else "选择查验对象"
     if stage in ("vote","revote"):
@@ -179,8 +191,10 @@ def prompt(r,memories=()):
     lines = [f"#{e['id']} {label(e['seat'])} {e['text'][:2000]}" for e in history
              if e["private"] or e["id"] > len(history)-24]
     goal = instruction(r)
-    if target:
-        goal += f'。仅输出 JSON，target 必须从 {target} 选择一个座位号。格式 {{"target":1,"text":"简短理由"}}'
+    if stage=="clash":
+        goal+=' 只输出 JSON，target 是行动编号，不是座位号，例如 {"target":1}。'
+    elif target:
+        goal += f'。仅输出 JSON，target 必须从 {target} 选择一个座位号。格式 {{"target":{target[0]},"text":"简短理由"}}'
     elif stage == "judge":
         goal += ' 仅输出 JSON。依次为两方四项分数，满分依次为 40、30、20、10。refs 对应每项一个发言编号。格式 {"scores":[[30,25,18,8],[31,24,16,7]],"refs":[[1,5,1,7],[2,6,2,8]],"text":"理由"}'
     else:
@@ -217,9 +231,12 @@ def validate(r, action):
 
 def accept(r, action):
     text = validate(r, action)
-    i = r["queue"].pop(0)
     stage = r["stage"]
     r.update(step=r["step"]+1, error="", attempts=0)
+    if stage=="clash":
+        clash.play(r,action["target"],add,finish)
+        return
+    i = r["queue"].pop(0)
     if stage == "chat":
         if r["blind"] and r["turn"]==1:
             r["pending"][str(i)]=text
@@ -325,8 +342,10 @@ def public_room(r, access, view="self"):
         can = god or seat==j or (seat>=0 and roles and roles[seat]==roles[j]=="狼人")
         cards.append(dict(name=s["name"],avatar=s["avatar"],alive=j in r["alive"],demo=s["model"]=="demo",
                           intro=s["intro"],role=roles[j] if roles and can else "",human=j==human))
+        if r["mode"]=="clash":
+            cards[-1].update(role=r["banners"][j],hp=r["hp"][j],shield=r["blocked"][j],damage=r["damage"][j])
     payload = dict(id=r["id"],title=r["title"], mode=r["mode"],stage=r["stage"],
-                   phase=phase(r),events=visible(r,seat,god),seats=cards,
+                   phase=phase(r),events=visible(r,seat,god,credits=host),seats=cards,
                    reveal=reveal,god=god,replay=replay, result=r["result"],
                    next=acting if not private or god or acting==seat else -1,
                    mayChat=access!="watch" and r["mode"]=="chat" and r["stage"]=="chat")
@@ -337,6 +356,11 @@ def public_room(r, access, view="self"):
         payload["step"]=r["step"]
     if acting>=0 and (acting==seat or (host and r["error"] and (not roles or god or not private and human<0))):
         payload["task"]=dict(seat=acting,targets=nomination(r,acting),label=instruction(r),step=r["step"])
+        if r["mode"]=="clash":
+            if seat>=0 and acting!=seat:
+                del payload["task"]
+            else:
+                payload["task"].update(options=[o[2] for o in clash.options(r)],hand=r["hands"][acting][:])
     if host:
         payload.update(calls=r["calls"],limit=r["limit"],cost=r["cost"],tokens=r["tokens"],
                        unknown=r["unknown"],error=r["error"],budget=r["budget"],

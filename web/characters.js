@@ -38,7 +38,9 @@ function adoptCharacter(){
  $('#proposal').replaceChildren()
 }
 async function previewDelete(id){
+ const inDialog=modal.open
  const preview=await action('previewDelete',{id})
+ if(inDialog&&!modal.open)return
  popup('删除房间？','<h3>'+esc(preview.title)+'</h3><p>房间尾号 '+esc(id.slice(-6))+'，含 '+preview.events+' 条记录、'+preview.calls+' 次调用。房间、回放和相关江湖往绩将永久移除。角色库和模型库不受影响。</p><div class="spread">'+bt('rooms','取消','btn outline')+bt('confirmDelete','确认永久删除','btn primary')+'</div>')
  modal.deletion={id,confirm:preview.confirm}
 }

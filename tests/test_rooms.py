@@ -1,5 +1,4 @@
 import json
-import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -100,10 +99,13 @@ class Rooms(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.app.rooms[rid]["seats"][0]["name"],seat["name"])
         await self.do("model",model=dict(label="local",model="sample",url="http://localhost",protocol="ollama"))
         r=self.app.rooms[rid]
-        before=list(r["events"])
+        engine.add(r,0,"公开短句")
+        before=[e["text"] for e in r["events"]]
         for i in (0,1):
             await self.do("bind",id=rid,seat=i,model="local",step=0)
-        self.assertEqual(before,r["events"])
+        self.assertEqual(before,[e["text"] for e in r["events"]])
+        self.assertEqual(engine.public_room(r,"host")["events"][-1]["credit"],"demo")
+        self.assertNotIn("credit",engine.public_room(r,"player")["events"][-1])
         self.assertNotEqual(r["seats"][0]["character"],r["seats"][1]["character"])
         with patch("providers.request",return_value=(json.dumps(dict(name="江月",intro="你好",avatar=3)),(1,2))):
             self.assertEqual((await self.do("suggest",model="local"))["name"],"江月")

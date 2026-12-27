@@ -501,6 +501,9 @@ class Talk:
                 check(type(seat) is int and 0<=seat<len(r["seats"]) and seat!=r["human"],"请选择 AI 席位")
                 check(d["model"]!="human","真人席位不能中途变更")
                 candidate=deepcopy(r)
+                for event in candidate["events"]:
+                    if event["seat"]==seat:
+                        event.setdefault("credit",candidate["seats"][seat]["model"])
                 candidate["seats"][seat]["model"]=d["model"]
                 self.configure(candidate)
                 self.persist(candidate)
@@ -508,9 +511,9 @@ class Talk:
                 return {}
             elif a=="limit":
                 cfg=game.Setup.model_validate({**{k:r[k] for k in game.Setup.model_fields},
-                     "budget":d["budget"],"limit":d["limit"]})
+                     "budget":d["budget"],"limit":d["limit"],"output":d.get("output",r["output"])})
                 self.configure({**r,**cfg.model_dump()})
-                r.update(limit=cfg.limit,budget=cfg.budget,error="")
+                r.update(limit=cfg.limit,budget=cfg.budget,output=cfg.output,error="")
             elif a=="judge":
                 check(r["stage"]=="judge","仅在裁判阶段允许更换裁判")
                 name=d["model"]
