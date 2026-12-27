@@ -41,6 +41,11 @@ function fillBoard(form,cfg){
  for(const el of form.querySelectorAll('#board input:not([name=boardTitle]),#board select:not([name=savedBoard],[name=quickBoard])'))el.disabled=cfg.size===data.boards[0].size
  form.boardSize=cfg.size
 }
+function dayVolumes({wolves,gods,size,sheriff}){
+ const night=wolves+gods.filter(g=>['预言家','女巫','守卫'].includes(g)).length
+ const campaign=sheriff?2*size+Math.ceil(size/3)+1:0
+ return {night,campaign,total:night+campaign+2*(size-1)}
+}
 function refreshBoard(form,base){
  const e=form.elements
  if(base.size!==form.boardSize)fillBoard(form,form.drafts[base.size]||base)
@@ -50,12 +55,11 @@ function refreshBoard(form,base){
  const error=civilians<0?'身份超过席位':win==='屠边'&&(!civilians||!gods.length)?'屠边需要神和民':special==='白狼王'&&!explode?'白狼王需要允许自爆':''
  e.win.setCustomValidity(error)
  if(error)$('#board').open=true
- const night=wolves+gods.filter(g=>['预言家','女巫','守卫'].includes(g)).length
- const campaign=sheriff?2*size+Math.ceil(size/3)+1:0
+ const {night,campaign,total}=dayVolumes(cfg)
  return [error,`${wolves} 狼${special?"（含"+special+"）":""} ${civilians} 民`,gods.join('、'),win,sheriff?'警长末位发言，放逐 1.5 票':'无警长',explode?'发言可自爆':'',
   gods.includes('女巫')?(self_save?'仅首夜可自救':'不可自救'):'',
   gods.includes('守卫')?(overlap?'同守同救有效':'同守同救失效'):'','中毒禁枪，连锁后判胜',
-  `首日全 AI 示例约 ${night+campaign+2*(size-1)} 次行动（夜间 ${night}、警选 ${campaign}、发言及投票各 ${size-1}）。按一人出局、约三分之一上警估算，遗言、平票、重试另计。`].filter(Boolean).join(' · ')
+  `首日全 AI 示例约 ${total} 次行动（夜间 ${night}、警选 ${campaign}、发言及投票各 ${size-1}）。按一人出局、约三分之一上警估算，遗言、平票、重试另计。`].filter(Boolean).join(' · ')
 }
 async function saveBoard(){
  const form=$('#create'),name=form.elements.boardTitle.value.trim()

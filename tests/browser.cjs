@@ -78,6 +78,20 @@ async function main(){
     assert.equal(await p.locator('.deck').isVisible(),false)
     await snap(p,'Clean')
     await click(p,'clean')
+    await p.setViewportSize({width:390,height:844})
+    await p.evaluate(()=>{
+      room.stage='vote'
+      room.my_seat=0
+      room.task={seat:0,targets:[...Array.from({length:17},(_,j)=>j+2),0],step:0}
+      act()
+    })
+    await p.locator('#act input[value="18"]').check()
+    assert.equal(await p.locator('#act input:checked').inputValue(),'18')
+    await p.fill('#act [name=memo]','留给本席')
+    await snap(p,'LargeVote')
+    await p.keyboard.press('Escape')
+    await p.evaluate(()=>sync())
+    await p.setViewportSize({width:1366,height:768})
     for(const perspective of ['self','all']){
       await click(p,'view')
       await click(p,'as:'+perspective)

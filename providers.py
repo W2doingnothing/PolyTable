@@ -43,6 +43,9 @@ def credential(ref, value=None):
     check(api.CredWriteW(c.byref(item),0),"无法写入 Windows 凭据管理器")
 
 
+DEFAULT_TIMEOUT=140
+
+
 class Model(Spec):
     label: str = Field(min_length=1,max_length=48)
     protocol: Literal["openai","ollama","closeai","deepseek"]
@@ -51,7 +54,7 @@ class Model(Spec):
     model: str = Field(min_length=1,max_length=180)
     stream: bool = True
     account: str = Field(default="",max_length=40)
-    timeout: int = Field(140,ge=5,le=600)
+    timeout: int = Field(DEFAULT_TIMEOUT,ge=5,le=600)
     context_limit: int = Field(0,ge=0,le=2000000)
     output_limit: int = Field(8192,ge=128,le=8192)
     retries: int = Field(0,ge=0,le=3)

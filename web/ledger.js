@@ -31,15 +31,38 @@ function expenses(d,period,group){
  (d.rows.map(line).join('')||'<p>本期暂无模型账单</p>')+
  (d.average!=null?`<p class="small">有记录的 ${d.matches} 局，期内平均每局 ¥${amount(d.average)}</p>`:'')+
  `<details><summary>最近 50 笔 · 原币与用量</summary>${recent}</details>`+
- panel('limits',limits('global','全局每日')+number('全局并发','parallel',d.global.parallel,1,32)+limits('local','本房累计 · '+esc(data.club.name))+
+ panel('limits',limits('global','全局每日')+number('全局并发','parallel',d.global.parallel,1,32)+limits('local','本房累计 · '+esc(data.club.name))+number('本房密投并发（1 为串行）','ballots',d.local.ballots,1,18)+
  '<p class="small">金额和次数设 0 表示不限制。单局限额在牌桌设置。按本机日期和发起时价格统计，只合计已知金额，结算以服务商为准。</p>'+submit('保存限额','primary wide')))
 }
 async function showExpenses(form){
  const f=form?new FormData(form):null
  const period=f?.get('period')||'day',group=f?.get('group')||'model_id'
  const read=k=>({money:+f.get(k+'money'),calls:+f.get(k+'calls')})
- const values=form?.id==='limits'?{global:{...read('global'),parallel:+f.get('parallel')},local:read('local')}:null
+ const values=form?.id==='limits'?{global:{...read('global'),parallel:+f.get('parallel')},local:{...read('local'),ballots:+f.get('ballots')}}:null
  const result=await action(values?'limits':'expenses',{period,group,...values})
  expenses(result,period,group)
  if(values)note('已保存限额')
+}
+
+// This range illustrates a first round, never a provider-side price guarantee.
+function roundEstimate(form,models){
+ const out=+form.elements.output.value
+ const cfg=form.elements.count?boardValues(form):null
+ const calls=cfg?dayVolumes(cfg).total:3
+ const choices=new Set(models)
+ for(const m of models)for(const label of m.backups||[]){
+  const other=data.models.find(o=>o.label===label)
+  if(other)choices.add(other)
+ }
+ const price=(m,input,output)=>(m.input_price*input+m.output_price*Math.min(output,m.output_limit||out))*
+  (m.currency==='USD'?m.cny_per_usd:1)/1e6
+ const all=[...choices]
+ const extra=calls>+form.elements.limit.value?'示例行动数已超过调用上限。':''
+ if(all.some(m=>m.input_price==null||m.output_price==null||m.currency==='USD'&&!m.cny_per_usd))
+  return extra+'单价或汇率不完整，无法估算人民币金额。'
+ const low=calls*Math.min(...all.map(m=>price(m,500,50)))
+ const high=calls*Math.max(...all.map(m=>price(m,4000,out)))
+ const gap=+form.elements.budget.value?high-Number(form.elements.budget.value):0
+ return extra+'全模型首轮示例 ¥'+low.toFixed(5)+'–'+high.toFixed(5)+'（每步输入 500–4000、输出 50 至上限，按所选最低与最高价，不含重试和复盘）。'+
+  (gap>0?'较高情形超出本局预算 ¥'+gap.toFixed(5)+'。':'')+'实际用量可能更高。'
 }

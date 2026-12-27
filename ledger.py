@@ -12,6 +12,7 @@ class Limits(BaseModel):
     model_config=ConfigDict(extra="forbid",allow_inf_nan=False,strict=True)
     money: float=Field(0,ge=0,le=1000000)
     calls: int=Field(0,ge=0,le=1000000)
+    ballots: int=Field(1,ge=1,le=18)
     parallel: int=Field(4,ge=1,le=32)
 
 

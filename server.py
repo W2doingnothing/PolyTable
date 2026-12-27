@@ -26,12 +26,13 @@ import ledger
 import sharing
 import growth
 import activities
+import ballots
 import werewolf
 from version import VERSION
 
 ROOT = Path(__file__).resolve().parent / "web"
 MAX_BODY = 65536
-MODEL_TIMEOUT = 140
+MODEL_TIMEOUT = providers.DEFAULT_TIMEOUT
 ORDER_DELAY = 1.1
 
 
@@ -104,11 +105,7 @@ class Talk:
         self.clients=set()
         self.revoked=0
         for r in self.rooms.values():
-            if r["records"] and r["records"][-1]["status"]=="未完成":
-                r["records"][-1]["status"]="中断"
-                r.update(unknown=True,error="上次调用中断，进度已保留，请核对消耗后重试")
-                with self.db:
-                    clubs.store(self.db,r["id"],r)
+            ballots.recover(self,r)
 
     def running(self):
         return set(self.workers) | ({self.active} if self.active else set())
@@ -282,6 +279,7 @@ class Talk:
         # Only publish the candidate once the entire turn is durable.
         candidate=deepcopy(r)
         seat=candidate["queue"][0]
+        candidate.get("deferred",{}).pop(str(seat),None)
         if override:
             candidate.setdefault("interventions",[]).append(dict(step=r["step"],by=override,action="act"))
         if "ticket" in candidate:
@@ -300,7 +298,14 @@ class Talk:
             candidate["seats"][seat]["model"]=previous
         self.displays(candidate)
         self.persist(candidate)
+        r.clear()
         r.update(candidate)
+
+    def messages(self,r,i):
+        memories=characters.summarize(self.rooms,r,i)
+        if r.get("club"):
+            memories.extend(growth.recall(self.directory.items[r["club"]],r,i))
+        return game.prompt(r,memories)
 
     async def run(self,r,auto):
         retry=0
@@ -309,6 +314,10 @@ class Talk:
                 i=r["queue"][0]
                 if i in sharing.humans(r):
                     break
+                if ballots.consume(self,r):
+                    if not auto:
+                        break
+                    continue
                 primary=self.model_for(r,i)
                 model=primary
                 if primary:
@@ -326,10 +335,11 @@ class Talk:
                     r["error"]="达到调用或费用上限，或用量未知。请调整限额后继续。"
                     self.persist(r)
                     break
-                memories=characters.summarize(self.rooms,r,i)
-                if r.get("club"):
-                    memories.extend(growth.recall(self.directory.items[r["club"]],r,i))
-                req=game.prompt(r,memories)
+                if auto and ballots.eligible(r) and await ballots.wave(self,r):
+                    if r["error"]:
+                        break
+                    continue
+                req=self.messages(r,i)
                 if r["attempts"]:
                     req[-1]["content"]+="\n前一次行动无效。严格按格式重新提交。"
                 record=dict(seat=i,model=r["seats"][i]["model"],step=r["step"],status="未完成")
@@ -361,7 +371,7 @@ class Talk:
                     if model:
                         self.inflight[r["id"]]=model
                         timeout=model.get("timeout",MODEL_TIMEOUT)
-                        if timeout==140:
+                        if timeout==providers.DEFAULT_TIMEOUT:
                             timeout=MODEL_TIMEOUT
                         try:
                             text,usage=await asyncio.wait_for(providers.request(model,req,output,diagnostic=diag),timeout)
@@ -431,6 +441,8 @@ class Talk:
                 if r["queue"][0] in sharing.humans(r):
                     break
                 await asyncio.sleep(ORDER_DELAY)
+        except sqlite3.Error:
+            r["error"]="密投检查点写入失败，已停止派发，请检查磁盘后重试"
         finally:
             self.stopped(r["id"])
 
@@ -792,6 +804,7 @@ class Talk:
             elif a=="bind":
                 seat=d["seat"]
                 check(type(seat) is int and 0<=seat<len(r["seats"]) and seat not in sharing.humans(r),"请选择 AI 席位")
+                check(str(seat) not in r.get("deferred",{}),"该席已交票，下次行动前再交接")
                 check(d.get("model")!="human","真人席位不能中途变更")
                 check(d.get("current",r["seats"][seat]["model"])==r["seats"][seat]["model"],
                       "席位模型已变化，请重新打开")

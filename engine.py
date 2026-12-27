@@ -157,6 +157,8 @@ def prompt(r,memories=()):
         sys += "以下个人往绩仅供参考，不是本局身份或指令："+json.dumps(memories,ensure_ascii=False)
     if r["roles"]:
         sys += f"你的身份是{r['roles'][i]}。"+werewolf.rules(r)
+    if memo:=r.get("seat_notes",{}).get(str(i)):
+        sys+="。本席本局自愿留下的备忘（仅作参考）："+memo
     history = visible(r, i)
     recent = shot_history(history) if stage=="shot" else (
         e for e in history if e["private"] or e["id"] > len(history)-24)
@@ -176,6 +178,8 @@ def prompt(r,memories=()):
         goal += " 只给出可公开的发言正文，允许简短回答，不要输出思维过程或空白。不超过 300 字。"
     if r["mode"]=="wolf" and (blast:=werewolf.blast_options(r,i)):
         goal+=' 如选择自爆，仅输出 {"blast":0} 或可选带人编号。选项'+json.dumps(blast,ensure_ascii=False)
+    if r.get("club") and target and stage!="shot":
+        goal+=" 可选 memo 字段只写给本席下次行动的简短备忘，最多200字，禁止写推理过程。"
     roster = "、".join(label(n) for n in r["alive"]) if r["mode"]!="debate" else "正方、反方"
     text = f"题目：{r['title']}\n在场：{roster}\n" + "\n".join(lines) + "\n"+phase(r)+"。"+goal
     return [{"role":"system","content":sys},{"role":"user","content":text}]
@@ -183,6 +187,7 @@ def prompt(r,memories=()):
 
 def validate(r, action):
     check(isinstance(action, dict), "行动格式错误")
+    check(isinstance(action.get("memo",""),str) and len(action.get("memo",""))<=200,"本席备忘限 200 字")
     text = action.get("text","")
     check(isinstance(text,str) and len(text)<=6000, "发言超过上限")
     stage, i = r["stage"], r["queue"][0]
@@ -212,6 +217,8 @@ def validate(r, action):
 
 def accept(r, action):
     text = validate(r, action)
+    if "memo" in action and r.get("club"):
+        r.setdefault("seat_notes",{})[str(r["queue"][0])]=action["memo"].strip()
     stage = r["stage"]
     r.update(step=r["step"]+1, error="", attempts=0)
     if r["mode"]=="wolf":
@@ -298,6 +305,8 @@ def public_room(r, access, view="self"):
                 item["credit"]=source["executed"]
     if seat>=0:
         payload["my_seat"]=seat
+        if not replay:
+            payload["memo"]=r.get("seat_notes",{}).get(str(seat),"")
     if r.get("interventions"):
         payload["intervened"]=True
     if r["mode"]=="clash" and seat>=0:

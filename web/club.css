@@ -141,5 +141,6 @@ dialog code{color:var(--ink);background:var(--soft)}
 .clean .returnControls{display:flex;position:fixed;right:var(--gap);top:var(--gap);opacity:.15}
 .clean .returnControls:is(:hover,:focus-visible){opacity:1}
 .clean #app,.clean .scene .theatre{grid-template-rows:minmax(0,1fr)}
-.clean .scene .returnControls{z-index:2}
+.clean .scene .returnControls{z-index:2;right:auto;left:50%;transform:translateX(-50%)}
+.clean .scene:has(.six) .returnControls{left:var(--gap);transform:none}
 @media(max-width:480px){.scene .deck{gap:0;padding-inline:var(--gap)}}

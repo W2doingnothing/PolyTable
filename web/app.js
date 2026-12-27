@@ -407,7 +407,7 @@ function estimate(){
  const used=data.models.filter(m=>Array.from(form.querySelectorAll('fieldset:not([disabled]) select[name^="m"]')).some(x=>x.value===m.label))
  $('#rules').textContent=cfg?(data.gods?refreshBoard(form,cfg):cfg.gods.join('、')+' · '+cfg.win):'三方各自为战。每人 3 点体力，突进、架盾或休整。'
  if(!form.customLimit)form.elements.limit.value=used.length?DEFAULT_LIMIT:REHEARSAL_LIMIT
- $('#estimate').textContent=used.length?'服务　'+used.map(m=>new URL(m.url).hostname).join('、')+'。多人局容易触及调用上限，请确认预算。':'无外部请求 · 离线演练最多 '+form.elements.limit.value+' 步'
+ $('#estimate').textContent=used.length?'服务　'+used.map(m=>new URL(m.url).hostname).join('、')+'。'+roundEstimate(form,used):'无外部请求 · 离线演练最多 '+form.elements.limit.value+' 步'
 }
 function grantPanel(s){
  modal.shared=s.room
@@ -435,13 +435,14 @@ async function share(){
 function act(){
  const t=room.task
  if(!t)return note('当前没有待提交的操作')
+ const memo=room.my_seat===t.seat&&games.includes(kind(room.mode))?input('本席备忘（仅本局）','memo',room.memo||'','maxlength="200"'):''
  if(t.options){
-  popup('选择行动',panel('act','<input type="hidden" name="step" value="'+t.step+'"><div class="row models">'+t.hand.map(v=>'<span class="badge">'+esc(v)+'</span>').join('')+'</div><p class="small">'+esc(t.label)+'</p>'+t.options.map((v,i)=>'<label class="move row"><input type="radio" required name="target" value="'+(i+1)+'">'+esc(v)+'</label>').join('')+submit('打出','primary wide')))
+  popup('选择行动',panel('act','<input type="hidden" name="step" value="'+t.step+'"><div class="row models">'+t.hand.map(v=>'<span class="badge">'+esc(v)+'</span>').join('')+'</div><p class="small">'+esc(t.label)+'</p>'+t.options.map((v,i)=>'<label class="move row"><input type="radio" required name="target" value="'+(i+1)+'">'+esc(v)+'</label>').join('')+memo+submit('打出','primary wide')))
   return
  }
  if(room.mode==='wolf'&&['vote','revote','elect','reelect'].includes(room.stage)){
   const choices=t.targets.map(n=>`<label class="move row"><input type="radio" required name="target" value="${n}">${n?face(room.seats[n-1],30)+esc(author(n-1)):ic('x',18)+'弃票'}</label>`).join('')
-  popup(room.stage.endsWith('elect')?room.phase:room.stage==='vote'?'放逐投票':'平票复投',panel('act',`<input type="hidden" name="step" value="${t.step}"><p class="small">票型将在本轮投票结束后公布。弃票不计入任何人的得票。</p><div class="ballot">${choices}</div>${submit('确认投票','primary wide')}`))
+  popup(room.stage.endsWith('elect')?room.phase:room.stage==='vote'?'放逐投票':'平票复投',panel('act',`<input type="hidden" name="step" value="${t.step}"><p class="small">票型将在本轮投票结束后公布。弃票不计入任何人的得票。</p><div class="ballot">${choices}</div>${memo}${submit('确认投票','primary wide')}`))
   return
  }
  const judge=room.stage==='judge'
@@ -450,7 +451,7 @@ function act(){
  popup(esc(author(t.seat)),panel('act',`<input type="hidden" name="step" value="${t.step}"><p>${esc(t.label)}</p>${table}
  ${t.targets.length?select('选择行动','target','<option value="">请选择</option>'+t.targets.map(n=>opt(n,t.choices?.[n]||author(n-1))).join('')).replace('<select ','<select required '):''}
  ${Object.keys(t.blast||{}).length?select('白天行动','blast',opt('','正常发言')+Object.entries(t.blast).map(([k,v])=>opt(k,v)).join('')):''}
- <textarea name="text" aria-label="发言或说明" class="field" rows="4" maxlength="3000" ${t.targets.length?'placeholder="说明（可选）"':'required placeholder="填写发言或评分理由"'}></textarea>${submit('确认提交','primary wide')}`),judge)
+ <textarea name="text" aria-label="发言或说明" class="field" rows="4" maxlength="3000" ${t.targets.length?'placeholder="说明（可选）"':'required placeholder="填写发言或评分理由"'}></textarea>${memo}${submit('确认提交','primary wide')}`),judge)
 }
 function options(){
  popup('房间设置',panel('limit',limits(room)+number('单次最大输出 token','output',room.setup.output,128,8192)+'<p class="small">按请求字节数估算输入，按最大输出来预留本步费用。实际扣费以供应商为准。设置阈值后，估算超额或用量未知时暂停。</p>'+submit('保存限额'))+
@@ -617,6 +618,7 @@ async function submitForm(form){
    break
   }
   const value={text:f.get('text')||''}
+  if(f.has('memo'))value.memo=f.get('memo')
   if(f.has('target'))value.target=+f.get('target')
   const table=a=>[0,1].map(k=>[0,1,2,3].map(i=>+f.get(a+k+i)))
   if(f.has('s00')){value.scores=table('s');value.refs=table('r')}

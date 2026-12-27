@@ -38,4 +38,6 @@ def add(r, seat, text, audience=None):
 
 def finish(r, message):
     add(r, -1, message)
+    r.pop("seat_notes",None)
+    r.pop("deferred",None)
     r.update(stage="finished", queue=[], result=message, pending={}, error="")
