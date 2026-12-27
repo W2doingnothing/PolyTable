@@ -8,7 +8,7 @@
 2. 普通小改在 dev 完成。鉴权、删除、数据恢复、迁移、发布等高风险工作从干净 dev 建本地短分支，审查后优先快进合回。单人维护记录实际自查，多人协作获准后用 PR 记录风险、测试与回退。
 3. main 仅承载已授权的稳定版本。建仓基础提交后，禁止在 main 日常开发、直接推送、强推、删除或改写历史。常规仅推 dev 到同名远端分支，不推本地短分支。不得移动已发布标签。合并 main、打标签、打包、Release 各需明确授权和目标 SHA 的 Windows CI 通过，合并前重新核对远端并优先快进。新提交需重新验证。正式交付还需检查升级回退、附件版本、许可证、来源、摘要、解压自检和下载链接。
 4. 每个克隆执行 git config --local core.hooksPath .githooks，启用本地提交及推送保护。服务端目标为 main 需 PR、Windows 检查、禁止强推与删除。线上设置另需授权且须读回验证，不把本地钩子当服务端保护。不得因套餐限制更改可见性。
-5. VERSION 是唯一版本源，起点 0.1.0。每个常规用户可见修订用 python version.py --bump 增加 0.0.1，下一版为 0.1.1。纯文档、测试、内部维护不单独升版，中版本由用户指定。同步 CHANGELOG.md 未发布区、使用说明与待办。依赖变更同步锁文件、来源与开源声明，说明用途、兼容、体积、风险与许可证。
+5. VERSION 是唯一版本源，起点 0.1.0。每个常规用户可见修订用 python version.py --bump 增加 0.0.1，以当前 VERSION 计算下一版。纯文档、测试、内部维护不单独升版，中版本由用户指定。同步 CHANGELOG.md 未发布区、使用说明与待办。依赖变更同步锁文件、来源与开源声明，说明用途、兼容、体积、风险与许可证。
 
 ## 实现索引与验收
 
@@ -32,3 +32,9 @@
 - 仓库公开，默认开发分支 dev。main 启用管理员同样遵守的 PR、严格 Windows 检查、解决评论、禁强推和禁删除，个人维护时不强制他人批准。不得擅自撤下或绕过保护。.githooks/reference-transaction 拦截本机 main 引用改写，pre-commit 检查提交，pre-push 限制同名 dev 快进。稳定版获准后走受保护 PR 流程。
 - 原创内容采用 MITNC-1.0（LicenseRef-MITNC-1.0）。保留 LICENSE 的全部限制和声明。第三方许可另列 THIRD_PARTY_NOTICES.md，build.ps1 同时复制项目授权与声明。许可证变更须用户确认。
 - 源码入口 TableChorus.cmd，版本工具 version.py，后端模型测试 tests/test_models.py，前端 tests/browser.cjs。providers.PRESETS 提供连接预设，模型列表和选中状态由 web/app.js 维护。密钥只交由桌面端管理，跨地址或协议不能复用。禁止将实密钥、真实聊天或个人环境信息写入测试与截图。
+
+## 桌游维护
+
+- completion.py 解析响应，仅保留安全结束原因、状态、可见字符数和已报告用量。server.Talk.commit_turn 在副本执行 engine.accept，落盘成功才替换原状态。tests/test_recovery.py 覆盖短回复、异常、重试、取消和恢复。
+- characters.py 负责旧角色兼容和按角色派生私有战绩。web/characters.js 复用原生 dialog、头像与表单。角色 ID、每局身份和模型引用彼此独立。房间删除只走 previewDelete 和 deleteRoom，测试用 tests/test_rooms.py 隔离库。旧聊天与辩论仅保留兼容路径。
+- clash.py 实现三军争衡，动作与真人共用 task / accept。tests/test_clash.py 验证手牌、战斗、恢复和结算。新增 JS 也要做 node --check。当前阶段的风险、验收和待办见 DEVELOPMENT.md。
