@@ -12,6 +12,20 @@ EXIT_TIMEOUT_MS = 15000
 POLL_SECONDS = .1
 
 
+def sync_shortcut(logo):
+    """Only update this install's existing shortcut on explicit desktop action."""
+    if logo not in tuple("ABCDEF"):
+        raise ValueError("无效图标")
+    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    try:
+        subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+                        "-File", str(ROOT/"scripts/shortcut.ps1"), "-Logo", logo],
+                       check=True, timeout=10, capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("无法同步。请检查桌面众弈快捷方式是否指向本项目、图标是否已生成。") from None
+
+
 def command():
     if getattr(sys, "frozen", False):
         return [sys.executable]

@@ -7,7 +7,7 @@ FILE = Path(__file__).with_name("VERSION")
 VERSION = FILE.read_text(encoding="ascii").strip()
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", VERSION):
     raise ValueError("Invalid VERSION")
-NAME = "围谈 · TableChorus"
+NAME = "众弈 · PolyTable"
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--bump"]:

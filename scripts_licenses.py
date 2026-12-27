@@ -2,7 +2,7 @@
 import importlib.metadata as meta
 import sys
 from pathlib import Path
-out=Path("dist/TableChorus/licenses")
+out=Path("dist/PolyTable/licenses")
 out.mkdir(exist_ok=True)
 (out/"Python.txt").write_bytes((Path(sys.base_prefix)/"LICENSE.txt").read_bytes())
 for d in meta.distributions():

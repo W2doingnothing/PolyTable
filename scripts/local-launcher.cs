@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
 
-internal static class TableChorusLauncher
+internal static class PolyTableLauncher
 {
     [STAThread]
     private static int Main(string[] args)
@@ -31,7 +31,7 @@ internal static class TableChorusLauncher
             };
             using (var process = Process.Start(info))
             {
-                if (process == null) throw new InvalidOperationException("未能启动围谈。");
+                if (process == null) throw new InvalidOperationException("未能启动众弈。");
                 if (!check && !restart) return 0;
                 process.WaitForExit();
                 return process.ExitCode;
@@ -39,7 +39,7 @@ internal static class TableChorusLauncher
         }
         catch (Exception ex)
         {
-            if (!check) MessageBox.Show(ex.Message, "围谈 · TableChorus", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!check) MessageBox.Show(ex.Message, "众弈 · PolyTable", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }

@@ -45,7 +45,6 @@ function av(i,size=40){
  if(i<0)return '<span class="face me" style="--size:'+size+'px">我</span>'
  return '<span class="face" style="--size:'+size+'px;background:'+members[i][3]+'"><svg viewBox="0 0 80 80" aria-hidden="true"><g stroke="#282831" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M15 85Q20 54 40 60Q61 55 67 85" fill="'+['#3462ba','#f49a50','#267c73','#f67564','#222','#eab857'][i]+'"/>'+animal[i]+'<g fill="#242433" stroke="none"><ellipse cx="26" cy="43" rx="3" ry="4.2"/><ellipse cx="54" cy="43" rx="3" ry="4.2"/><path d="M35 49q5-3 10 0-4 8-10 0Z"/><g fill="#ff8d80" opacity=".7"><ellipse cx="19" cy="53" rx="5" ry="2.6"/><ellipse cx="61" cy="53" rx="5" ry="2.6"/></g></g><path d="M40 52q-3 7-8 3m8-3q3 7 8 3" stroke-width="2" fill="none"/></g></svg></span>'
 }
-const logo='<svg width="33" height="33" viewBox="0 0 36 36" fill="var(--accent)"><path d="M3 5a3 3 0 0 1 3-3h16a6 6 0 0 1 6 6v7a6 6 0 0 1-6 6h-9l-8 6v-7q-3-1-3-6V7z"/><path d="M12 25h10q10 0 10-10v-4q3 2 3 6v7q0 5-4 6v5l-7-5h-8q-4 0-4-5"/><path d="M9 10h12m-12 5h7" stroke="var(--on)" stroke-width="2.4" stroke-linecap="round"/></svg>'
 function scenery(dark=false){
  let seed=7021,r=()=>((seed=seed*16807%2147483647)/2147483647)
  const W=900,H=dark?680:170, sunX=dark?762:701,sunY=dark?110:56,base=dark?345:94

@@ -41,6 +41,9 @@ jobs:
         run: |
           node --check web/ui.js
           node --check web/app.js
+          node --check web/characters.js
+          node --check web/club.js
+          node --check scripts/render-icons.cjs
       - name: Browser regression
         run: |
           npm install --prefix "$env:RUNNER_TEMP\ui" --ignore-scripts --no-save --no-package-lock playwright@1.62.1
@@ -50,6 +53,7 @@ jobs:
         run: .\.venv\Scripts\python.exe main.py --smoke
       - name: Local EXE launcher smoke
         run: |
+          $env:NODE_PATH = "$env:RUNNER_TEMP\ui\node_modules"
           .\scripts\build-local-launcher.ps1
-          $process = Start-Process -FilePath .\TableChorus.exe -ArgumentList '--smoke' -WindowStyle Hidden -Wait -PassThru
+          $process = Start-Process -FilePath .\PolyTable.exe -ArgumentList '--smoke' -WindowStyle Hidden -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Local EXE smoke failed: $($process.ExitCode)" }
