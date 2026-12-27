@@ -178,7 +178,11 @@ class Directory:
         else:
             g = deepcopy(self.items[command["club"]])
             check(command["revision"] == g["revision"], "房间资料已变化，请重新打开")
-            seat = engine.Seat.model_validate(command["seat"]).model_dump()
+            proposed=command["seat"].copy()
+            if not proposed.get("name","").strip():
+                used={s["name"] for s in g["members"]}
+                proposed["name"]=next(f"新客{j}" for j in range(1,len(used)+2) if f"新客{j}" not in used)
+            seat = engine.Seat.model_validate(proposed).model_dump()
             check(seat["model"] in ("demo","human") or seat["model"] in models, "模型不存在")
             portraits.verify(self.db, g["id"], seat["avatar"])
             members = g["members"]
@@ -189,6 +193,7 @@ class Directory:
             cid = seat["character"]
             inactive = g.setdefault("inactive", [])
             if command.get("active", True):
+                check(cid not in g.get("archived",[]),"请先恢复归档")
                 if cid in inactive:
                     inactive.remove(cid)
             elif cid not in inactive:

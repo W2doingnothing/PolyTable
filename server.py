@@ -24,6 +24,7 @@ import portraits
 import billing
 import ledger
 import sharing
+import growth
 import werewolf
 from version import VERSION
 
@@ -159,7 +160,7 @@ class Talk:
                           portrait_limit=portraits.MAX_PORTRAITS,portrait_name=portraits.MAX_NAME,
                           standings=characters.standings(rooms,group["id"]),
                           running_ids=sorted(self.running()),running_club=self.rooms.get(self.active,{}).get("club"),
-                          club=group,clubs=[dict(id=g["id"],name=g["name"]) for g in self.directory.items.values()],
+                          club={k:v for k,v in group.items() if k not in ("journals","journal_log")},clubs=[dict(id=g["id"],name=g["name"]) for g in self.directory.items.values()],
                           can_shuffle=True,can_fx=True,can_import=self.directory.can_import(),logos=clubs.LOGOS,can_sync_logo=self.shortcut is not None,
                           gods=werewolf.GODS, boards=[werewolf.recommendation(n) for n in range(werewolf.QUICK,werewolf.MAX_SEATS+1)],
                           presets=group["members"],active=self.active,can_restart=self.restart is not None)
@@ -314,7 +315,10 @@ class Talk:
                     r["error"]="达到调用或费用上限，或用量未知。请调整限额后继续。"
                     self.persist(r)
                     break
-                req=game.prompt(r,characters.summarize(self.rooms,r,i))
+                memories=characters.summarize(self.rooms,r,i)
+                if r.get("club"):
+                    memories.extend(growth.recall(self.directory.items[r["club"]],r,i))
+                req=game.prompt(r,memories)
                 if r["attempts"]:
                     req[-1]["content"]+="\n前一次行动无效。严格按格式重新提交。"
                 record=dict(seat=i,model=r["seats"][i]["model"],step=r["step"],status="未完成")
@@ -566,14 +570,22 @@ class Talk:
         check(row is not None,"房间已不存在")
         if d["action"]=="previewDelete":
             nonce=secrets.token_hex(16)
-            self.deletion=(rid,nonce,row[0],time.monotonic()+60)
+            revision=self.directory.items.get(r.get("club"),{}).get("revision")
+            self.deletion=(rid,nonce,row[0],time.monotonic()+60,revision)
             return dict(confirm=nonce,title=r["title"],events=len(r["events"]),calls=r["calls"])
         pending=self.deletion
         self.deletion=None
         check(pending and pending[:3]==(rid,d.get("confirm"),row[0]) and time.monotonic()<pending[3],
               "房间有变化或确认已过期，请重新确认")
+        group=deepcopy(self.directory.items.get(r.get("club")))
+        if group:
+            check(group["revision"]==pending[4],"相关角色资料变化，请重新确认")
+            growth.revoke(group,rid)
+            group["revision"]+=1
         try:
             with self.db:
+                if group:
+                    clubs.write_club(self.db,group)
                 deleted=self.db.execute("DELETE FROM data WHERE id=? AND body=?",(rid,row[0]))
                 check(deleted.rowcount==1,"房间有变化，请重新确认")
                 ledger.detach(self.db,rid)
@@ -581,6 +593,8 @@ class Talk:
                 self.db.execute("INSERT INTO deletion_audit VALUES (?,?,CURRENT_TIMESTAMP)",(rid,r["step"]))
         except sqlite3.Error:
             raise ValueError("删除失败，已回滚，请检查存储") from None
+        if group:
+            self.directory.items[group["id"]]=group
         del self.rooms[rid]
         self.signal()
         return {}
@@ -610,6 +624,8 @@ class Talk:
                 self.invites.revoke(role)
             self.signal()
             return {}
+        if a in ("journal","editJournal","reflect"):
+            return await growth.command(self,d)
         if a=="disclosure":
             g=deepcopy(self.directory.items[d["club"]])
             check(g["revision"]==d["revision"],"房间已更新")
@@ -914,7 +930,7 @@ def make_app(talk,lan,origin):
 
     @app.get("/{asset}")
     async def assets(asset:str):
-        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js","ledger.js",
+        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js","ledger.js","growth.js",
                           *(f"logo-{key}.svg" for key in clubs.LOGOS)):
             raise HTTPException(404)
         return FileResponse(ROOT/asset)

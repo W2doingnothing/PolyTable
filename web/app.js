@@ -487,6 +487,8 @@ async function dispatch(key){
   await sync()
   await share()
   break}
+ case 'journal':await journalView(arg);break
+ case 'reflect':case 'archive':case 'lock':case 'undo':case 'removeNote':case 'noteEdit':await journalAction(a,arg);break
  case 'support':await change('support',{side:room.myVote===i?-1:i});note('支持票仅表示偏好，不影响裁判评分');break
  case 'room':lobby=false;modal.close();roomId=arg;view='self';await sync(true);break
  case 'rooms':roomDirectory();break
@@ -592,6 +594,7 @@ async function submitForm(form){
   token=f.get('token').trim()
   if(token.startsWith('in.'))token=(await api('claim',{})).token
   await connect();break
+ case 'profile':case 'memoryNote':await saveJournal(form,f);break
  case 'disclosure':await change('disclosure',{...clubContext(),policy:{models:f.get('visibility'),ask:f.has('ask'),tell:f.has('tell')}});note('设置将从下局生效');break
  case 'newClub':await openClub((await action('newClub',{name:f.get('name')})).club);break
  case 'character':await action('member',{...clubContext(),active:f.has('active'),seat:seatValue(f,'')});await sync();characterLibrary();break
