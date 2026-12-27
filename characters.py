@@ -27,15 +27,30 @@ def assign(seats):
             s["character"]=secrets.token_hex(12)
 
 
+def standings(matches,club):
+    """Host-only public outcomes. Rebuild from this room so a deleted match stops counting."""
+    results={}
+    for match in matches:
+        if match.get("club")!=club or match["stage"]!="finished" or not match.get("winners"):
+            continue
+        for i,seat in enumerate(match["seats"]):
+            record=results.setdefault(seat["character"],{})
+            total=record.setdefault(match["mode"],dict(wins=0,games=0))
+            total["games"]+=1
+            total["wins"]+=int(i in match["winners"])
+    return results
+
+
 def summarize(rooms,current,i):
-    if current.get("memory")!="jianghu":
+    if not current.get("club") and current.get("memory")!="jianghu":
         return []
     who=current["seats"][i]["character"]
     if not who:
         return []
     summaries=[]
     for r in reversed(rooms.values()):
-        if (r["id"]==current["id"] or r.get("memory")!="jianghu" or
+        if (r["id"]==current["id"] or r.get("club")!=current.get("club") or
+                (not current.get("club") and r.get("memory")!="jianghu") or
                 not r.get("winners") or r["stage"]!="finished"):
             continue
         seat=next((n for n,s in enumerate(r["seats"]) if s["character"]==who),None)

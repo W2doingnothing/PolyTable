@@ -1,0 +1,221 @@
+"""Room identities, room-local rosters and isolated 0.2 storage."""
+from contextlib import closing
+from copy import deepcopy
+import json
+import re
+import secrets
+import sqlite3
+import time
+
+import characters
+import engine
+import providers
+from engine import check
+
+DATABASE = "polytable.sqlite"
+LEGACY = "talk.sqlite"
+LOGOS = dict(zip("ABCDEF", ("合桌", "啸月", "藏面", "笑骰", "观棋", "回马")))
+DEFAULT_LOGO = "A"
+ROOM_NAME_LIMIT = 40
+GM = "白泽"
+
+
+def encode(obj):
+    return json.dumps(obj, ensure_ascii=False, allow_nan=False)
+
+
+def store(db, key, obj):
+    db.execute("INSERT INTO data VALUES (?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+               (key, encode(obj)))
+
+
+def club(name):
+    check(isinstance(name, str) and 0 < len(name.strip()) <= ROOM_NAME_LIMIT, "请填写房间名称")
+    return dict(id=secrets.token_hex(12), name=name.strip(), gm=GM, members=[], inactive=[], revision=0)
+
+
+def write_club(db, group):
+    db.execute("INSERT INTO clubs VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+               (group["id"], encode(group)))
+
+
+def open_store(folder):
+    db = sqlite3.connect(folder / DATABASE)
+    try:
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS data(id TEXT PRIMARY KEY, body TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS clubs(id TEXT PRIMARY KEY, body TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS preferences(id TEXT PRIMARY KEY, value TEXT)")
+            db.execute("CREATE TABLE IF NOT EXISTS imported(ref TEXT PRIMARY KEY)")
+            if not db.execute("SELECT 1 FROM clubs LIMIT 1").fetchone():
+                write_club(db, club("月下俱乐部"))
+        return db
+    except Exception:
+        db.close()
+        raise
+
+
+def logo(db):
+    row = db.execute("SELECT value FROM preferences WHERE id='logo'").fetchone()
+    return row[0] if row and row[0] in LOGOS else DEFAULT_LOGO
+
+
+def read_legacy(folder):
+    path = folder / LEGACY
+    check(path.is_file(), "没有找到围谈模型库")
+    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True)) as old:
+        old.execute("PRAGMA query_only=ON")
+        row = old.execute("SELECT body FROM data WHERE id='models'").fetchone()
+    raw = json.loads(row[0]) if row else {}
+    check(isinstance(raw, dict), "无法识别旧模型库")
+    models = {}
+    for key, item in raw.items():
+        fields = {k: item[k] for k in providers.Model.model_fields if k in item}
+        model = providers.config(fields)
+        check(model["label"] == key and model["url"] == item["url"], "旧模型名称或地址需要核对")
+        if ref := item.get("ref"):
+            check(isinstance(ref, str) and re.fullmatch("[0-9a-f]{32}", ref), "旧凭据引用无效")
+            model["ref"] = ref
+        models[key] = model
+    return models
+
+
+class Directory:
+    def __init__(self, db, folder):
+        self.db, self.folder = db, folder
+        self.items = {k: json.loads(v) for k,v in db.execute("SELECT id,body FROM clubs ORDER BY rowid")}
+        self.pending = self.deletion = None
+        self.logo = logo(db)
+
+    def preview(self, existing):
+        check(not self.db.execute("SELECT 1 FROM preferences WHERE id='imported'").fetchone(),
+              "旧模型库已经导入")
+        models = read_legacy(self.folder)
+        check(models, "旧库没有模型")
+        nonce = secrets.token_hex(16)
+        self.pending = (nonce, models)
+        return dict(confirm=nonce, labels=list(models), conflicts=sorted(models.keys() & existing.keys()))
+
+    def transfer(self, existing, nonce):
+        pending, self.pending = self.pending, None
+        check(pending and pending[0] == nonce, "请重新预览")
+        models = read_legacy(self.folder)
+        check(models == pending[1], "旧模型库已变化，请重新预览")
+        check(not models.keys() & existing.keys(), "存在重名模型，已取消全部导入")
+        updated = {**existing, **models}
+        with self.db:
+            self.db.execute("INSERT INTO preferences VALUES('imported',CURRENT_TIMESTAMP)")
+            self.db.executemany("INSERT OR IGNORE INTO imported VALUES(?)",
+                                [(m["ref"],) for m in models.values() if m.get("ref")])
+            store(self.db, "models", updated)
+        return updated
+
+    def can_import(self):
+        return (self.folder / LEGACY).is_file() and not self.db.execute(
+            "SELECT 1 FROM preferences WHERE id='imported'").fetchone()
+
+    def select(self, key):
+        check(not key or key in self.items, "房间不存在，请重新选择")
+        return self.items[key] if key else next(iter(self.items.values()))
+
+    def save(self, group):
+        group["revision"] += 1
+        with self.db:
+            write_club(self.db, group)
+        self.items[group["id"]] = group
+
+    def edit(self, command, models, matches):
+        if command["action"] == "newClub":
+            g = club(command["name"])
+            check(all(v["name"] != g["name"] for v in self.items.values()), "房间名称已存在")
+        else:
+            g = deepcopy(self.items[command["club"]])
+            check(command["revision"] == g["revision"], "房间资料已变化，请重新打开")
+            seat = engine.Seat.model_validate(command["seat"]).model_dump()
+            check(seat["model"] in ("demo","human") or seat["model"] in models, "模型不存在")
+            members = g["members"]
+            if seat["character"]:
+                check(any(p["character"] == seat["character"] for p in members), "请选择本房间角色")
+            else:
+                characters.assign([seat])
+            cid = seat["character"]
+            inactive = g.setdefault("inactive", [])
+            if command.get("active", True):
+                if cid in inactive:
+                    inactive.remove(cid)
+            elif cid not in inactive:
+                check(not any(m.get("club") == g["id"] and m["queue"]
+                          and any(s["character"] == cid for s in m["seats"]) for m in matches.values()),
+                      "该角色仍在对局中，结束后可停用")
+                inactive.append(cid)
+            check(not any(p["name"] == seat["name"] and p["character"] != seat["character"]
+                          for p in members), "本房已有同名角色")
+            for i, p in enumerate(members):
+                if p["character"] == seat["character"]:
+                    members[i] = seat
+                    break
+            else:
+                members.append(seat)
+        self.save(g)
+        return {"club": g["id"]}
+
+    def prepare(self, command, matches):
+        g = deepcopy(self.items[command["club"]])
+        check(command["revision"] == g["revision"], "房间已变化，请刷新后开局")
+        check(not any(r.get("club") == g["id"] and r["queue"] for r in matches.values()),
+              "本房已有未结束对局，请先续局或结束")
+        cfg = dict(command["setup"], memory="arena")
+        check(cfg["mode"] in ("wolf", "clash"), "仅支持桌游")
+        existing = {m["character"] for m in g["members"]}
+        names = {m["name"] for m in g["members"]}
+        for p in cfg["seats"]:
+            if p.get("character"):
+                check(p["character"] in existing, "角色不属于当前房间")
+                check(p["character"] not in g.get("inactive", []), "请先激活所选角色")
+        match = engine.create(cfg)
+        for p in match["seats"]:
+            if p["character"] not in existing:
+                check(p["name"] not in names, "已有同名角色，请从本房选择")
+                g["members"].append(p.copy())
+            else:
+                check(not any(m["name"] == p["name"] and m["character"] != p["character"]
+                              for m in g["members"]), "本局名号与其他角色冲突")
+        match.update(club=g["id"], gm=g["gm"])
+        return g, match
+
+    def save_match(self, group, match):
+        group["revision"] += 1
+        with self.db:
+            write_club(self.db, group)
+            store(self.db, match["id"], match)
+        self.items[group["id"]] = group
+
+    def delete(self, command, matches, active, shared):
+        key = command["club"]
+        group = self.items[key]
+        related = {k:r for k,r in matches.items() if r.get("club") == key}
+        check(active not in related and shared not in related, "请先暂停本房对局并关闭共享")
+        if command["action"] == "previewClub":
+            nonce = secrets.token_hex(16)
+            self.deletion = (nonce, key, group["revision"], deepcopy(related), time.monotonic()+60)
+            return dict(confirm=nonce, name=group["name"], members=len(group["members"]), count=len(related))
+        pending, self.deletion = self.deletion, None
+        check(pending and pending[:4] == (command["confirm"], key, group["revision"], related)
+              and pending[4] > time.monotonic(), "房间已变化，请重新确认")
+        replacement = club("月下俱乐部") if len(self.items) == 1 else None
+        with self.db:
+            for mid, match in related.items():
+                cursor = self.db.execute("DELETE FROM data WHERE id=? AND body=?", (mid, encode(match)))
+                check(cursor.rowcount == 1, "对局已变更，请重新确认")
+            cursor = self.db.execute("DELETE FROM clubs WHERE id=? AND body=?", (key, encode(group)))
+            check(cursor.rowcount == 1, "房间已变更，请重新确认")
+            self.db.execute("CREATE TABLE IF NOT EXISTS club_audit(id TEXT, matches INTEGER, at TEXT)")
+            self.db.execute("INSERT INTO club_audit VALUES(?,?,CURRENT_TIMESTAMP)", (key, len(related)))
+            if replacement:
+                write_club(self.db, replacement)
+        for mid in related:
+            del matches[mid]
+        del self.items[key]
+        if replacement:
+            self.items[replacement["id"]] = replacement
+        return {"club": self.select("")["id"]}

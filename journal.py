@@ -1,0 +1,39 @@
+"""Shared match events and safe phase labels."""
+from datetime import datetime
+
+import clash
+
+STAGES = dict(clash="三军争衡",chat="自由讨论", opening="独立立论", ask="交叉提问", answer="回应质询",
+              closing="双方结辩", judge="裁判评分", night="夜间行动", day="白天讨论",
+              vote="秘密投票", polar="平票发言", revote="再次投票", summary="讨论总结",
+              shot="猎人行动", farewell="遗言", finished="已结束")
+
+
+def check(ok, message="操作无效"):
+    if not ok:
+        raise ValueError(message)
+
+
+def phase(r):
+    prefix = ""
+    if r["stage"] != "finished":
+        if r["mode"] == "wolf":
+            prefix = f"第 {r['turn']} 天 · "
+        if r["stage"] == "clash":
+            prefix = f"第 {r['turn']} / {clash.ROUNDS} 轮 · "
+        if r["stage"] == "chat":
+            prefix = f"第 {r['turn']} / {r['rounds']} 轮 · "
+    return prefix + STAGES[r["stage"]]
+
+
+def add(r, seat, text, audience=None):
+    event = dict(seat=seat, text=text, time=datetime.now().strftime("%H:%M"), phase=phase(r),
+                 step=r["step"], audience=audience, alive=list(r["alive"]))
+    if seat >= 0 and r.get("club"):
+        event["credit"] = r["seats"][seat]["model"]
+    r["events"].append(event)
+
+
+def finish(r, message):
+    add(r, -1, message)
+    r.update(stage="finished", queue=[], result=message, pending={}, error="")

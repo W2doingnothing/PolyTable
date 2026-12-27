@@ -19,6 +19,8 @@ import engine as game
 from engine import check
 import providers
 import characters
+import clubs
+import werewolf
 from version import VERSION
 
 ROOT = Path(__file__).resolve().parent / "web"
@@ -40,7 +42,7 @@ def certificate(folder, ip):
     keyfile, crt = folder/"server.key",folder/"server.crt"
     now=datetime.now(timezone.utc)
     key=ec.generate_private_key(ec.SECP256R1())
-    name=x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,"TableChorus LAN")])
+    name=x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,"PolyTable LAN")])
     cert=(x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
           .serial_number(x509.random_serial_number()).not_valid_before(now-timedelta(minutes=5))
           .not_valid_after(now+timedelta(days=7))
@@ -65,12 +67,13 @@ def runner(app, **kwargs):
 
 
 class Talk:
-    def __init__(self,folder,restart=None):
+    def __init__(self,folder,restart=None,shortcut=None):
         self.restart=restart
+        self.shortcut=shortcut
         self.folder=Path(folder)
         self.folder.mkdir(exist_ok=True,parents=True)
-        self.db=sqlite3.connect(self.folder/"talk.sqlite")
-        self.db.execute("CREATE TABLE IF NOT EXISTS data (id TEXT PRIMARY KEY, body TEXT NOT NULL)")
+        self.db=clubs.open_store(self.folder)
+        self.directory=clubs.Directory(self.db,self.folder)
         data={k:json.loads(v) for k,v in self.db.execute("SELECT id,body FROM data ORDER BY rowid")}
         self.models=data.pop("models",{})
         self.presets=data.pop("presets",[])
@@ -91,11 +94,12 @@ class Talk:
             if r["records"] and r["records"][-1]["status"]=="未完成":
                 r["records"][-1]["status"]="中断"
                 r.update(unknown=True,error="上次调用中断，进度已保留，请核对消耗后重试")
+                with self.db:
+                    clubs.store(self.db,r["id"],r)
 
     def save(self,key,value):
         with self.db:
-            self.db.execute("INSERT INTO data VALUES (?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
-                            (key,json.dumps(value,ensure_ascii=False,allow_nan=False)))
+            clubs.store(self.db,key,value)
         self.signal()
 
     def signal(self):
@@ -111,20 +115,31 @@ class Talk:
             return self.codes.get(token)
         return "host" if token and token.isascii() and secrets.compare_digest(self.owner,token) else None
 
-    def snapshot(self,access,key,view):
+    def snapshot(self,access,key,view,club_id=""):
         host=access=="host"
-        rooms=list(self.rooms.values())[::-1] if host else [self.rooms[self.share["room"]]]
-        room=self.rooms.get(key) if host else rooms[0]
+        if host:
+            group=self.directory.select(club_id)
+            rooms=[r for r in reversed(self.rooms.values()) if r.get("club",group["id"])==group["id"]
+                   and ("club" in r or group["id"]==self.directory.select("")["id"])]
+            room=next((r for r in rooms if r["id"]==key),None)
+        else:
+            room=self.rooms[self.share["room"]]
+            rooms=[room]
         if not room and rooms:
             room=rooms[0]
         info=game.public_room(room,access,view) if room else None
-        result={"version":VERSION,"access":access,"rev":self.revision,"room":info,
+        result={"version":VERSION,"logo":self.directory.logo,"access":access,"rev":self.revision,"room":info,
                 "rooms":[dict(id=o["id"],title=o["title"],mode=o["mode"],done=not o["queue"]) for o in rooms],
                 "running":bool(room and self.active==room["id"])}
         if host:
             result.update(share=self.share,providers=providers.PRESETS,models=[{k:v for k,v in m.items() if k!="ref"} |
                           {"saved":bool(m.get("ref"))} for m in self.models.values()],
-                          presets=self.presets,active=self.active,can_restart=self.restart is not None)
+                          standings=characters.standings(rooms,group["id"]),
+                          running_club=self.rooms.get(self.active,{}).get("club"),
+                          club=group,clubs=[dict(id=g["id"],name=g["name"]) for g in self.directory.items.values()],
+                          can_import=self.directory.can_import(),logos=clubs.LOGOS,can_sync_logo=self.shortcut is not None,
+                          boards=[werewolf.plan(n) for n in range(werewolf.QUICK,werewolf.MAX_SEATS+1)],
+                          presets=group["members"],active=self.active,can_restart=self.restart is not None)
         return result
 
     def model_for(self,r,i):
@@ -215,7 +230,11 @@ class Talk:
     def commit_turn(self,r,action):
         # Only publish the candidate once the entire turn is durable.
         candidate=deepcopy(r)
+        seat=candidate["queue"][0]
         game.accept(candidate,action)
+        previous=candidate.get("once",{}).pop(str(seat),None)
+        if previous is not None:
+            candidate["seats"][seat]["model"]=previous
         self.persist(candidate)
         r.update(candidate)
 
@@ -308,7 +327,8 @@ class Talk:
             self.signal()
 
     def release_key(self,ref):
-        if ref and all(m.get("ref")!=ref for m in self.models.values()):
+        if (ref and all(m.get("ref")!=ref for m in self.models.values())
+                and not self.db.execute("SELECT 1 FROM imported WHERE ref=?", (ref,)).fetchone()):
             providers.credential(ref,"")
 
     async def settings(self,a,d):
@@ -338,11 +358,16 @@ class Talk:
             return result
         if a=="remove":
             label=d["label"]
-            check(not any(r["queue"] and any(s["model"]==label for s in r["seats"]) for r in self.rooms.values()),
+            check(not any(r["queue"] and (any(s["model"]==label for s in r["seats"]) or
+                      label in r.get("once",{}).values()) for r in self.rooms.values()),
                   "尚有未结束的房间使用该模型")
             check(not any(s["model"]==label for s in self.presets),"请先在角色库中更换绑定的模型")
-            m=self.models.pop(label)
-            self.save("models",self.models)
+            check(not any(s["model"]==label for g in self.directory.items.values() for s in g["members"]),
+                  "请先更换房内角色绑定的模型")
+            updated=self.models.copy()
+            m=updated.pop(label)
+            self.save("models",updated)
+            self.models=updated
             self.release_key(m.get("ref"))
             return {}
         raw=d["model"]
@@ -430,6 +455,34 @@ class Talk:
         host=access=="host"
         if not host:
             check(access=="player" and a in ("say","act","support") and d.get("id")==self.share["room"],"没有操作权限")
+        if a=="shortcut":
+            check(host and self.shortcut and d["logo"]==self.directory.logo,"请在桌面确认当前图标")
+            await asyncio.to_thread(self.shortcut,self.directory.logo)
+            return {"message":"已同步到众弈快捷方式"}
+        if a=="logo":
+            key=d["logo"]
+            check(key in clubs.LOGOS,"请选择已有标志")
+            with self.db:
+                self.db.execute("INSERT OR REPLACE INTO preferences VALUES('logo',?)",(key,))
+            self.directory.logo=key
+            self.signal()
+            return {}
+        if a in ("previewImport","importModels"):
+            check(not self.active,"请先暂停对局")
+            if a=="previewImport":
+                return self.directory.preview(self.models)
+            self.models=self.directory.transfer(self.models,d["confirm"])
+            self.signal()
+            return {"message":"已导入旧模型配置，未测试连接"}
+        if a in ("newClub","member"):
+            result=self.directory.edit(d,self.models,self.rooms)
+            self.signal()
+            return result
+        if a in ("previewClub","deleteClub"):
+            result=self.directory.delete(d,self.rooms,self.active,self.share.get("room"))
+            if a=="deleteClub":
+                self.signal()
+            return result
         if a=="restart":
             check(host and self.restart is not None,"仅桌面主机可重启")
             self.restart()
@@ -438,9 +491,15 @@ class Talk:
         if a in ("model","test","remove","preset","catalog","suggest"):
             return await self.settings(a,d)
         if a=="create":
-            r=game.create(d["setup"])
-            self.configure(r)
-            self.persist(r)
+            if "club" in d:
+                group,r=self.directory.prepare(d,self.rooms)
+                self.configure(r)
+                self.directory.save_match(group,r)
+                self.signal()
+            else:
+                r=game.create(d["setup"])
+                self.configure(r)
+                self.persist(r)
             self.rooms[r["id"]]=r
             return {"id":r["id"]}
         if a=="closeShare":
@@ -449,6 +508,8 @@ class Talk:
         if a=="addresses":
             return {"ips":addresses()}
         r=self.rooms[d["id"]]
+        if host and "club" in d:
+            check(r.get("club",self.directory.select("")["id"])==d["club"],"对局不属于当前房间")
         if a in ("previewDelete","deleteRoom"):
             return self.delete_room(r,d)
         if a=="share":
@@ -504,9 +565,25 @@ class Talk:
                 for event in candidate["events"]:
                     if event["seat"]==seat:
                         event.setdefault("credit",candidate["seats"][seat]["model"])
-                candidate["seats"][seat]["model"]=d["model"]
+                scope=d.get("scope","match")
+                check(scope in ("once","match","default"),"请选择交接范围")
+                current=candidate["seats"][seat]
+                previous=candidate.setdefault("once",{})
+                if scope=="once":
+                    previous.setdefault(str(seat), current["model"])
+                else:
+                    previous.pop(str(seat),None)
+                current["model"]=d["model"]
                 self.configure(candidate)
-                self.persist(candidate)
+                if scope=="default":
+                    group=deepcopy(self.directory.items[r["club"]])
+                    member=next((p for p in group["members"] if p["character"]==current["character"]),None)
+                    check(member and member["model"]!="human","请核对本房角色")
+                    member["model"]=d["model"]
+                    self.directory.save_match(group,candidate)
+                    self.signal()
+                else:
+                    self.persist(candidate)
                 r.update(candidate)
                 return {}
             elif a=="limit":
@@ -559,8 +636,8 @@ def make_app(talk,lan,origin):
         return FileResponse(ROOT/"index.html")
 
     @app.get("/api/state")
-    async def state(request:Request,room:str="",view:str="self"):
-        return talk.snapshot(auth(request),room,view)
+    async def state(request:Request,room:str="",view:str="self",club:str=""):
+        return talk.snapshot(auth(request),room,view,club)
 
     @app.post("/api/do")
     async def execute(request:Request):
@@ -575,6 +652,8 @@ def make_app(talk,lan,origin):
             raise HTTPException(400,"请检查必填内容、长度、成员数量及数值范围")
         except ValueError as exc:
             raise HTTPException(400,str(exc) if type(exc) is ValueError else "响应格式错误")
+        except sqlite3.Error:
+            raise HTTPException(400,"存档读写失败，请检查文件后重试")
         except (OSError,httpx.HTTPError):
             raise HTTPException(400,"连接或监听失败，请检查地址和网络")
 
@@ -607,7 +686,8 @@ def make_app(talk,lan,origin):
 
     @app.get("/{asset}")
     async def assets(asset:str):
-        if asset not in ("ui.js","style.css","app.js","characters.js"):
+        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css",
+                          *(f"logo-{key}.svg" for key in clubs.LOGOS)):
             raise HTTPException(404)
         return FileResponse(ROOT/asset)
     return app
