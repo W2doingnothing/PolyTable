@@ -146,3 +146,13 @@ dialog.large{width:min(590px,94vw)}.body{overflow-wrap:anywhere}.body .btn.wide{
 .catalog-actions{margin-top:var(--gap)}
 .models .btn{white-space:normal;max-width:100%;overflow-wrap:anywhere}
 @media(max-width:560px){#model .pair{grid-template-columns:1fr;gap:0}.catalog-actions .btn{padding-inline:10px}.catalog-scroll label:not([hidden]){min-height:44px}.catalog-actions .row{gap:6px}}
+
+.roomline .room{min-width:0}
+.roomline .icon{color:var(--sub);flex:none}
+.roomline .icon:hover{color:var(--accent);background:var(--tint)}
+#proposal:not(:empty){background:var(--tint);padding:12px;border-radius:12px}
+#character .row label{min-width:0;flex:1}
+#character .row{flex-wrap:wrap}
+#character .face{flex:none}
+#character .field,.who .cut{min-width:0;max-width:100%}
+.who small.cut{display:block}

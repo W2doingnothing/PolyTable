@@ -91,11 +91,11 @@ async function change(a,p={},close=true){
 }
 function header(){
  const tabs=['聊天工作台','观点对照','沉浸圆桌'].map((x,i)=>bt('layout:'+i,ic(['chat','cols','orbit'][i])+x,'',x,'aria-pressed="'+(i===layout)+'"')).join('')
- const items=host()?(data.can_restart?tool('restart','reset','重启围谈'):'')+bt('models',ic('settings')+'<span>模型库</span>','textbtn','模型库')+bt('share',ic('people')+'<span>'+(data.share.room?'共享中':'局域网共享')+'</span>',data.share.room?'btn primary':'btn outline','局域网共享'):bt('logout',ic('back')+'退出','textbtn')
+ const items=host()?(data.can_restart?tool('restart','reset','重启围谈'):'')+bt('characters',ic('people')+'<span>角色库</span>','textbtn','角色库')+bt('models',ic('settings')+'<span>模型库</span>','textbtn','模型库')+bt('share',ic('people')+'<span>'+(data.share.room?'共享中':'局域网共享')+'</span>',data.share.room?'btn primary':'btn outline','局域网共享'):bt('logout',ic('back')+'退出','textbtn')
  return `<header class="top"><div class="brand">${logo}围谈<small>TableChorus · v${esc(data.version)}</small></div><nav class="switch" aria-label="视图">${tabs}</nav><div class="tools row"><i id="net" class="led ${online?'':'offline'}" title="同步连接"></i>${items}</div></header>`
 }
 function menu(){
- const row=r=>bt('room:'+r.id,ic(icons[kind(r.mode)])+'<span class="cut">'+esc(r.title)+'</span>','room '+(r.id===roomId?'active':''))
+ const row=r=>'<div class="row roomline">'+bt('room:'+r.id,ic(icons[kind(r.mode)])+'<span class="cut">'+esc(r.title)+'</span>','room fill '+(r.id===roomId?'active':''))+(host()?tool('previewDelete:'+r.id,'x','删除房间 '+esc(r.title)):'')+'</div>'
  return `<div class="roomtop row">${bt('new',ic('plus')+'新建讨论','btn fill primary')}${tool('search','search','搜索房间','outline')}</div><div class="scroll fill"><h3>我的房间</h3>${data.rooms.filter(r=>!r.done).map(row).join('')||'<p class="muted label">还没有正在进行的讨论</p>'}<h3>历史记录</h3>${data.rooms.filter(r=>r.done).map(row).join('')}</div>`
 }
 function sidebar(){
@@ -312,22 +312,25 @@ function newRoom(k=0,o={}){
  const debate=k===1,wolf=k===2,n=wolf?6:debate?3:o.seats?.length||4
  const cards=members.map((m,i)=>{
   const s=o.seats?.[i]||{name:m[0],avatar:i,persona:m[6],model:'demo'}
-  const presets=data.presets.map((p,j)=>opt(j,p.name)).join('')
+  const presets=data.presets.map(p=>opt(p.character,p.name,p.character===s.character)).join('')
   return `<fieldset class="seatForm" data-i="${i}" ${i>=n?'hidden disabled':''}><div class="row">${face(s,32)}<b>${debate?['正方','反方','裁判'][i]:i+1+' 号'}</b>
   <input class="field fill" name="name${i}" required maxlength="20" aria-label="成员昵称" value="${esc(s.name)}">
   <select name="m${i}" class="field" aria-label="选择模型">${modelOptions(s.model,k!==0)}</select></div>
-  <details><summary>人设与预设</summary>${select('头像','avatar'+i,members.map((z,j)=>opt(j,z[0],j===s.avatar)).join(''))}
-  <label>角色说明<textarea name="p${i}" maxlength="600" class="field">${esc(s.persona)}</textarea></label><div class="spread"><select aria-label="载入成员预设" name="preset${i}" class="field">${opt('','选择已有预设')+presets}</select>${bt('saveSeat:'+i,'保存为预设','btn outline')}</div></details></fieldset>`
+  <input type="hidden" name="cid${i}" value="${s.character||''}"><details><summary>载入角色与编辑人设</summary>
+  <select aria-label="选择角色" name="preset${i}" class="field">${opt('','临时角色')+presets}</select>
+  ${input('登场宣言（公开）','intro'+i,s.intro||'','maxlength="120"')}${select('头像','avatar'+i,members.map((z,j)=>opt(j,z[0],j===s.avatar)).join(''))}
+  <label>角色说明<textarea name="p${i}" maxlength="600" class="field">${esc(s.persona)}</textarea></label><p class="small">本局调整仅对该房间生效，长期修改请到角色库。</p></details></fieldset>`
  }).join('')
  popup('新建房间',`<div class="row models">${names.map((x,j)=>bt('new:'+j,x,'btn '+(j===k?'primary':'outline'))).join('')}</div>`+
  panel('create',`<input type="hidden" name="mode" value="${modes[k]}">${input(k===2?'房间名':'话题','title',o.title||defaults[k],'required maxlength="120"')}
  ${!k?`<div class="triple">${number('人数','count',n,2,6)}${number('轮数','rounds',o.rounds||3,1,20)}${select('顺序','order',['round','free','manual'].map((v,j)=>opt(v,['轮流发言','自由接话','单步点名'][j],o.order===v)).join(''))}</div><label><input type="checkbox" name="blind" ${o.blind?'checked':''}> 首轮盲答，收齐后一起展示</label>`:''}
  <p class="small">${k===1?'两位辩手和一位裁判，最多一席真人。':wolf?'两狼、一位预言家和三位平民。最多一席真人，身份随机分配。':'在讨论中可随时插话。'} 离线演练使用固定脚本。真实模型将收到本席可见的内容。</p>
+ ${select('角色记忆','memory',opt('arena','竞技 · 每局独立',o.memory!=='jianghu')+opt('jianghu','江湖 · 带入本角色近六局战绩与交锋',o.memory==='jianghu'))}
  ${cards}<details><summary>预算与输出限制</summary>${limits(o)}${number('单次最大输出 token','output',o.output??800,128,8192)}<label><input name="local" type="checkbox" ${o.local?'checked':''}> 仅允许本机模型</label></details>
  <p class="small" id="estimate"></p>${submit('创建房间','primary wide')}`),true)
  estimate()
 }
-function seatValue(f,i){return {name:f.get('name'+i),model:f.get('m'+i),avatar:+f.get('avatar'+i),persona:f.get('p'+i)}}
+function seatValue(f,i){return {character:f.get('cid'+i)||'',intro:f.get('intro'+i)||'',name:f.get('name'+i),model:f.get('m'+i),avatar:+f.get('avatar'+i),persona:f.get('p'+i)}}
 function estimate(){
  const form=$('#create')
  if(!form)return
@@ -397,7 +400,13 @@ async function dispatch(key){
  case 'catalog':await fetchModels();break
  case 'clone':models(i,true);break
  case 'models':models(arg===undefined?-1:i);break
- case 'saveSeat':await action('preset',{seat:seatValue(new FormData($('#create')),i)});await sync();modal.querySelectorAll('select[name^=preset]').forEach(s=>s.innerHTML=opt('','选择已有预设')+data.presets.map((p,j)=>opt(j,p.name)).join(''));modal.querySelector('[data-act="'+key+'"]').textContent='已保存';break
+ case 'characters':characterLibrary();break
+ case 'editCharacter':editCharacter(data.presets[i]);break
+ case 'template':editCharacter(templates[i]);break
+ case 'suggest':await suggestCharacter(arg==='demo');break
+ case 'adopt':adoptCharacter();break
+ case 'previewDelete':await previewDelete(arg);break
+ case 'confirmDelete':await confirmDelete();break
  case 'remove':popup('删除模型','<p>删除 '+esc(data.models[i].label)+' 及其密钥？</p>'+bt('delete:'+i,'确认删除','btn primary'));break
  case 'delete':await change('remove',{label:data.models[i].label});models();break
  case 'test':if($('#model').reportValidity())await saveModel(true);break
@@ -407,7 +416,7 @@ async function dispatch(key){
  case 'log':popup('发言记录',transcript());modal.scrollTop=modal.scrollHeight;break
  case 'person':{
   const s=room.seats[i]
-  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div><p>${esc(s.role||room.setup?.seats[i].persona||'')}</p>${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
+  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div><p>${esc(s.role||'')}</p><p>${esc(s.intro||'')}</p><p>${esc(room.setup?.seats[i].persona||'')}</p>${host()&&!s.human&&!room.result?panel('bind','<input name="seat" type="hidden" value="'+i+'">'+select('本局使用的模型','model',modelOptions(roomModels()[i],false))+submit('更换模型')):''}${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
  case 'write':write();break
  case 'at':popup('点名',room.seats.map((s,j)=>bt('mention:'+j,face(s,30)+esc(s.name),'who')).join(''));break
  case 'mention':write('@'+room.seats[i].name+' ');break
@@ -454,11 +463,13 @@ async function submitForm(form){
  const f=new FormData(form)
  switch(form.id){
  case 'login':token=f.get('token').trim();await connect();break
+ case 'character':await action('preset',{seat:seatValue(f,'')});await sync();characterLibrary();break
+ case 'bind':await change('bind',{seat:+f.get('seat'),model:f.get('model')});break
  case 'model':await saveModel(false);break
  case 'create':{
   const mode=f.get('mode')
   const seats=Array.from(form.querySelectorAll('fieldset:not([disabled])'),(_,i)=>seatValue(f,i))
-  const setup={mode,seats,title:f.get('title'),order:f.get('order')||'round',blind:f.has('blind'),rounds:+f.get('rounds')||1,limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output'),local:f.has('local')}
+  const setup={mode,seats,memory:f.get('memory'),title:f.get('title'),order:f.get('order')||'round',blind:f.has('blind'),rounds:+f.get('rounds')||1,limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output'),local:f.has('local')}
   await change('create',{setup});break}
  case 'limit':await change('limit',{limit:+f.get('limit'),budget:+f.get('budget')});break
  case 'judge':await change('judge',{model:f.get('judge')});break
@@ -499,12 +510,15 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
  const t=e.target
  if(t.type==='range')move(+t.value)
- if(t.name?.startsWith('avatar'))t.closest('fieldset').querySelector('.face').outerHTML=av(+t.value,32)
+ if(t.name==='avatar')t.form.querySelector('.face').outerHTML=av(+t.value,50)
+ else if(t.name?.startsWith('avatar'))t.closest('fieldset').querySelector('.face').outerHTML=av(+t.value,32)
  if(t.name==='protocol')configureProvider(t.form,true)
- if(t.name?.startsWith('preset')&&t.value!==''){
-  const s=data.presets[+t.value],i=t.closest('fieldset').dataset.i
+ if(t.name?.startsWith('preset')){
+  const i=t.closest('fieldset').dataset.i,s=data.presets.find(p=>p.character===t.value)
+  t.form.elements['cid'+i].value=t.value
+  if(!s)return
   t.closest('fieldset').querySelector('.face').outerHTML=av(s.avatar,32)
-  for(const [key,v] of Object.entries({name:s.name,p:s.persona,avatar:s.avatar,m:s.model}))t.form.elements[key+i].value=v
+  for(const [key,v] of Object.entries({name:s.name,p:s.persona,avatar:s.avatar,m:s.model,intro:s.intro}))t.form.elements[key+i].value=v
   estimate()
  }
 })

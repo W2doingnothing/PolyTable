@@ -18,6 +18,7 @@ import uvicorn
 import engine as game
 from engine import check
 import providers
+import characters
 from version import VERSION
 
 ROOT = Path(__file__).resolve().parent / "web"
@@ -74,6 +75,8 @@ class Talk:
         self.models=data.pop("models",{})
         self.presets=data.pop("presets",[])
         self.rooms=data
+        characters.upgrade(self.presets,self.rooms)
+        self.deletion=None
         self.owner=secrets.token_urlsafe(32)
         self.share={}
         self.codes={}
@@ -227,7 +230,7 @@ class Talk:
                     r["error"]="达到调用或费用上限，或用量未知。请调整限额后继续。"
                     self.persist(r)
                     break
-                req=game.prompt(r)
+                req=game.prompt(r,characters.summarize(self.rooms,r,i))
                 if r["attempts"]:
                     req[-1]["content"]+="\n前一次行动无效。严格按格式重新提交。"
                 record=dict(seat=i,model=r["seats"][i]["model"],step=r["step"],status="未完成")
@@ -311,14 +314,33 @@ class Talk:
     async def settings(self,a,d):
         if a=="preset":
             seat=game.Seat.model_validate(d["seat"]).model_dump()
-            self.presets=[s for s in self.presets if s["name"]!=seat["name"]]+[seat]
-            self.save("presets",self.presets)
-            return {}
+            characters.assign([seat])
+            check(seat["model"] in ("demo","human") or seat["model"] in self.models,"请重新选择模型")
+            updated=[s for s in self.presets if s["character"]!=seat["character"]]
+            check(all(s["name"]!=seat["name"] for s in updated),"名号重复，请编辑已有角色或更换名号")
+            updated.append(seat)
+            self.save("presets",updated)
+            self.presets=updated
+            return {"character":seat["character"]}
         check(not self.active,"请先暂停对局")
+        if a=="suggest":
+            label=d["model"]
+            if label=="demo":
+                name=secrets.choice("云风林夜暮月")+secrets.choice("行隐渡舟歌野")
+                return dict(name=name,avatar=secrets.randbelow(6),intro="在下"+name+"，愿以此局会友。")
+            check(label in self.models,"请先选择演练或已保存的模型")
+            prompt='为自己取一个中文名号，选择头像编号 0-5，写一句登场宣言。仅输出 JSON {"name":"名号","avatar":0,"intro":"一句话"}'
+            reply,_=await asyncio.wait_for(providers.request(self.models[label],
+                [{"role":"user","content":prompt}],512),45)
+            result=json.loads(reply)
+            check(isinstance(result,dict) and set(result)=={"name","avatar","intro"},"命名结果格式无效")
+            game.Seat.model_validate(result)
+            return result
         if a=="remove":
             label=d["label"]
             check(not any(r["queue"] and any(s["model"]==label for s in r["seats"]) for r in self.rooms.values()),
                   "尚有未结束的房间使用该模型")
+            check(not any(s["model"]==label for s in self.presets),"请先在角色库中更换绑定的模型")
             m=self.models.pop(label)
             self.save("models",self.models)
             self.release_key(m.get("ref"))
@@ -377,6 +399,32 @@ class Talk:
         self.release_key(old.get("ref"))
         return {"labels":list(batch)}
 
+    def delete_room(self,r,d):
+        rid=r["id"]
+        check(self.active!=rid,"请先暂停该房间")
+        check(self.share.get("room")!=rid,"请先关闭该房间的共享")
+        row=self.db.execute("SELECT body FROM data WHERE id=?",(rid,)).fetchone()
+        check(row is not None,"房间已不存在")
+        if d["action"]=="previewDelete":
+            nonce=secrets.token_hex(16)
+            self.deletion=(rid,nonce,row[0],time.monotonic()+60)
+            return dict(confirm=nonce,title=r["title"],events=len(r["events"]),calls=r["calls"])
+        pending=self.deletion
+        self.deletion=None
+        check(pending and pending[:3]==(rid,d.get("confirm"),row[0]) and time.monotonic()<pending[3],
+              "房间有变化或确认已过期，请重新确认")
+        try:
+            with self.db:
+                deleted=self.db.execute("DELETE FROM data WHERE id=? AND body=?",(rid,row[0]))
+                check(deleted.rowcount==1,"房间有变化，请重新确认")
+                self.db.execute("CREATE TABLE IF NOT EXISTS deletion_audit (room TEXT, step INTEGER, at TEXT)")
+                self.db.execute("INSERT INTO deletion_audit VALUES (?,?,CURRENT_TIMESTAMP)",(rid,r["step"]))
+        except sqlite3.Error:
+            raise ValueError("删除失败，已回滚，请检查存储") from None
+        del self.rooms[rid]
+        self.signal()
+        return {}
+
     async def command(self,access,d):
         a=d["action"]
         host=access=="host"
@@ -387,13 +435,13 @@ class Talk:
             self.restart()
             self.restart=None
             return {}
-        if a in ("model","test","remove","preset","catalog"):
+        if a in ("model","test","remove","preset","catalog","suggest"):
             return await self.settings(a,d)
         if a=="create":
             r=game.create(d["setup"])
             self.configure(r)
-            self.rooms[r["id"]]=r
             self.persist(r)
+            self.rooms[r["id"]]=r
             return {"id":r["id"]}
         if a=="closeShare":
             await self.stop_share()
@@ -401,6 +449,8 @@ class Talk:
         if a=="addresses":
             return {"ips":addresses()}
         r=self.rooms[d["id"]]
+        if a in ("previewDelete","deleteRoom"):
+            return self.delete_room(r,d)
         if a=="share":
             await self.start_share(r["id"],d["ip"])
             return {}
@@ -445,6 +495,16 @@ class Talk:
                 task=game.public_room(r,access,d.get("view","self")).get("task")
                 check(task,"当前不允许行动")
                 self.commit_turn(r,d["value"])
+                return {}
+            elif a=="bind":
+                seat=d["seat"]
+                check(type(seat) is int and 0<=seat<len(r["seats"]) and seat!=r["human"],"请选择 AI 席位")
+                check(d["model"]!="human","真人席位不能中途变更")
+                candidate=deepcopy(r)
+                candidate["seats"][seat]["model"]=d["model"]
+                self.configure(candidate)
+                self.persist(candidate)
+                r.update(candidate)
                 return {}
             elif a=="limit":
                 cfg=game.Setup.model_validate({**{k:r[k] for k in game.Setup.model_fields},
@@ -544,7 +604,7 @@ def make_app(talk,lan,origin):
 
     @app.get("/{asset}")
     async def assets(asset:str):
-        if asset not in ("ui.js","style.css","app.js"):
+        if asset not in ("ui.js","style.css","app.js","characters.js"):
             raise HTTPException(404)
         return FileResponse(ROOT/asset)
     return app
