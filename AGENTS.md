@@ -61,3 +61,4 @@
 - growth.py 按房间和角色提取记忆、统计事实和追踪成长来源。web/growth.js 复用角色弹窗。删除比赛必须在同一事务中执行 growth.revoke。tests/test_growth.py 仅用临时库。
 - activities.py 调度每房独立的显式计划，web/activities.js 复用原有弹窗、成员和提交入口。运行授权仅驻内存。测试 tests/test_activities.py。停止要同时处理计划与工作任务。
 - ballots.wave 处理独立 AI 密投。按同一阶段分别准备授权输入，先预留，再发请求，逐票持久化，按顺序消费。tests/test_ballots.py 覆盖缺票续局、取消和多笔中断。
+- transport.make_app 处理 HTTP、WS 与来源校验。handoff.apply 是交接共用入口，导演临时权限由 sharing.Invitations 管理。ports.captions 仅从已投影事件取字幕，预留 VoicePort。新增授权须同步测试过期与重发。

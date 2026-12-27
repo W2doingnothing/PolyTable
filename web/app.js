@@ -40,7 +40,7 @@ function login(message=''){
 async function api(path,payload){
  const res=await fetch('/api/'+path,{method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:payload?JSON.stringify(payload):undefined})
  const value=await res.json()
- if(!res.ok){if(res.status===401)throw Error('口令无效或共享已结束');throw Error(value.detail||'操作失败')}
+ if(!res.ok){if(res.status===401)throw Error('口令无效或共享已结束');if(res.status===409){modal.close();await sync()}throw Error(value.detail||'操作失败')}
  return value
 }
 function disconnect(){
@@ -137,7 +137,7 @@ function message(e){
  const i=e.seat
  if(i===-1)return `<div class="announcement ${e.private?'secret':''}">${esc(e.text)}</div>`
  const s=room.seats[i]
- return `<article class="msg ${i<0?'own':''}">${s?bt('person:'+i,face(s,42),'personbtn','查看成员'):av(-1,34)}<div class="fill"><div class="row meta"><b class="cut">${esc(author(i))}</b>${modelTag(i,e.credit)}<time>#${e.id} · ${e.time}</time>${s&&room.mayChat?tool('mention:'+i,'reply','点名回应','reply'):''}</div><p>${e.private?'<strong>私密 · </strong>':''}${esc(e.text)}</p></div></article>`
+ return `<article class="msg ${i<0?'own':''}">${s?bt('person:'+i,face(s,42),'personbtn','查看成员'):av(-1,34)}<div class="fill"><div class="row meta"><b class="cut">${esc(author(i))}</b>${modelTag(i,e.executed||e.credit)}<time>#${e.id} · ${e.time}</time>${s&&room.mayChat?tool('mention:'+i,'reply','点名回应','reply'):''}</div><p>${e.private?'<strong>私密 · </strong>':''}${esc(e.text)}</p></div></article>`
 }
 function transcript(){
  let last=''
@@ -188,7 +188,7 @@ function meter(){
  return '<p class="small">'+values.join(' · ')+'</p>'+timing(room.timing)+timing(room.shot_timing)
 }
 function details(){
- return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div>${room.intervened?'<p class="small">本局有人工接管记录</p>':''}${room.hand?'<p>我的手牌 · '+room.hand.map(esc).join('、')+'</p>':''}${room.hands?room.hands.map((h,i)=>'<p>'+(i+1)+' 号 · '+h.map(esc).join('、')+'</p>').join(''):''}${room.rules?'<details><summary>本局规则</summary><p class="small">'+esc(room.rules)+'</p></details>':''}<div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${s.role||''} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
+ return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div>${data.expenses?'<p class="small">本局调用 '+data.expenses.calls+' 次 · 已知 ¥'+data.expenses.cost.toFixed(6)+(data.expenses.unknown?' · 有待核对金额':'')+'</p>':''}${room.intervened?'<p class="small">本局有人工接管记录</p>':''}${room.hand?'<p>我的手牌 · '+room.hand.map(esc).join('、')+'</p>':''}${room.hands?room.hands.map((h,i)=>'<p>'+(i+1)+' 号 · '+h.map(esc).join('、')+'</p>').join(''):''}${room.rules?'<details><summary>本局规则</summary><p class="small">'+esc(room.rules)+'</p></details>':''}<div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${s.role||''} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
  <div class="rule"></div><div class="controls"><div class="spread"><h2>${esc(cursor===null&&!room.result?room.phase:status())}</h2>${host()&&!room.result?tool('options','settings','房间设置'):''}</div>${errorBox()}${play()}${historyBar()}${textbtn('export','note','导出当前记录')}</div>
  ${host()?`<div class="footstats"><div class="cost spread"><div><small>调用 · ${room.tokens.toLocaleString()} tokens</small><strong>${room.calls} / ${room.limit}</strong></div><div><small>已知费用</small><strong>${'¥ '+room.cost.toFixed(6)+(room.unknown?' + 待核对':'')}</strong></div></div>${meter()}</div>`:''}`
 }
@@ -412,6 +412,7 @@ function estimate(){
 function grantPanel(s){
  modal.shared=s.room
  return '<p class="small">单次邀请码 15 分钟有效。领取后本标签页可重连 12 小时。桌面未参赛时可单独邀请全知观众和导演。</p>'+
+ (s.grants.some(g=>g.role==='director')&&data.models.length?'<details><summary>可交接模型 · 签发导演邀请前选择</summary><p class="small">仅授权所选模型 ID，默认无。更换配置后需重发。不会开放密钥和永久绑定。</p>'+data.models.filter(m=>!m.backups?.length).map(m=>'<label class="row"><input type="checkbox" name="grantModel" value="'+esc(m.label)+'">'+esc(m.label)+' · '+esc(m.model)+'</label>').join('')+'</details>':'')+
  s.grants.map(g=>`<div class="spread"><b class="cut">${esc(g.title)}${g.claimed?' · 已领取':''}</b>
  ${bt('issue:'+g.role,g.invite||g.claimed?'重发':'邀请','btn outline')}${g.claimed||g.invite?bt('revoke:'+g.role,'撤销','textbtn'):''}</div>
  ${g.invite?'<code data-invite="'+g.role+'">'+esc(g.invite)+'</code>':''}`).join('')
@@ -484,7 +485,8 @@ async function dispatch(key){
   const s=data.share,g=s.grants.find(x=>x.role===arg)
   if(!g||modal.shared!==s.room)throw Error('共享已变化，请重新打开')
   if(!confirm((a==='issue'?'签发':'撤销')+'「'+g.title+'」？原邀请和连接立即失效。'+(arg==='director'?'导演能查看全局、启动计费操作和接管异常 AI。':'')))break
-  await action(a,{role:arg,shared:s.room})
+  const options=Array.from(document.querySelectorAll('[name=grantModel]:checked'),el=>el.value)
+  await action(a,{role:arg,shared:s.room,options})
   await sync()
   await share()
   break}
@@ -529,9 +531,14 @@ async function dispatch(key){
  case 'person':{
   const s=room.seats[i]
   const model=data.models?.find(m=>m.label===roomModels()[i])
+  const delegated=data.access==='director'&&data.options.length&&!s.human&&!room.result&&!data.running?
+   panel('directorBind','<input type="hidden" name="seat" value="'+i+'"><input type="hidden" name="revision" value="'+data.handoff_revision+'"><input type="hidden" name="step" value="'+room.step+'">'+
+   select('房主授权的模型','key',data.options.map(x=>opt(x.key,x.model)).join(''))+
+   select('交接范围','scope',opt('once','仅下次行动')+opt('match','本局'))+
+   '<p class="small">将向所选模型发送本席资料、获准记录和备忘。可能产生费用。</p>'+submit('确认交接')):''
   const identity=model?'<p class="small modelId">当前模型　'+esc(model.model)+'</p>':''
   const cancel=host()&&!room.result&&room.temporary?.includes(String(i))?bt('restoreBind:'+i,'撤销本步临时交接','btn outline wide'):''
-  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div>${identity}${cancel}<p>${esc(s.role||'')}</p><p>${esc(s.intro||'')}</p><p>${esc(room.setup?.seats[i].persona||'')}</p>${host()&&!s.human&&!room.result?panel('bind','<input name="current" type="hidden" value="'+esc(roomModels()[i])+'"><input name="seat" type="hidden" value="'+i+'">'+select('交接模型','model',modelOptions(roomModels()[i],false))+select('生效范围','scope',opt('match','仅本局')+opt('once','仅该角色下一步')+opt('default','本局及以后'))+'<p class="small">新模型将收到该角色的资料、可见的对局记录和个人往绩。本局调用上限仍为 '+room.limit+' 次，使用付费模型前请核对预算。</p>'+submit('更换模型')):''}${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
+  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div>${delegated}${identity}${cancel}<p>${esc(s.role||'')}</p><p>${esc(s.intro||'')}</p><p>${esc(room.setup?.seats[i].persona||'')}</p>${host()&&!s.human&&!room.result?panel('bind','<input name="current" type="hidden" value="'+esc(roomModels()[i])+'"><input name="seat" type="hidden" value="'+i+'">'+select('交接模型','model',modelOptions(roomModels()[i],false))+select('生效范围','scope',opt('match','仅本局')+opt('once','仅该角色下一步')+opt('default','本局及以后'))+'<p class="small">新模型将收到该角色的资料、可见的对局记录和个人往绩。本局调用上限仍为 '+room.limit+' 次，使用付费模型前请核对预算。</p>'+submit('更换模型')):''}${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
  case 'write':write();break
  case 'at':popup('点名',room.seats.map((s,j)=>bt('mention:'+j,face(s,30)+esc(s.name),'who')).join(''));break
  case 'mention':write('@'+room.seats[i].name+' ');break
@@ -541,7 +548,7 @@ async function dispatch(key){
  case 'live':move(room.events.length);break
  case 'export':{
   const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([room.title+'\n\n'+lines().map(e=>'#'+e.id+' '+e.phase+' · '+author(e.seat)+(e.credit?' · '+bindingLabel(e.credit):'')+'\n'+e.text).join('\n\n')],{type:'text/plain;charset=utf-8'}))
+  link.href=URL.createObjectURL(new Blob([room.title+'\n\n'+lines().map(e=>'#'+e.id+' '+e.phase+' · '+author(e.seat)+(e.credit?' · '+bindingLabel(e.executed||e.credit):'')+'\n'+e.text).join('\n\n')],{type:'text/plain;charset=utf-8'}))
   link.download='PolyTable-'+room.id+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);break}
  case 'repair':{
   const seat=room.next
@@ -600,6 +607,7 @@ async function submitForm(form){
  case 'disclosure':await change('disclosure',{...clubContext(),policy:{models:f.get('visibility'),ask:f.has('ask'),tell:f.has('tell')}});note('设置将从下局生效');break
  case 'newClub':await openClub((await action('newClub',{name:f.get('name')})).club);break
  case 'character':await action('member',{...clubContext(),active:f.has('active'),seat:seatValue(f,'')});await sync();characterLibrary();break
+ case 'directorBind':await change('directorBind',{seat:+f.get('seat'),step:+f.get('step'),revision:+f.get('revision'),scope:f.get('scope'),key:f.get('key')});break
  case 'bind':await change('bind',{current:f.get('current'),seat:+f.get('seat'),model:f.get('model'),scope:f.get('scope')});break
  case 'model':await saveModel(false);break
  case 'create':{

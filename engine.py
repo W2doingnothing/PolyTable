@@ -87,6 +87,8 @@ def visible(r, seat=-1, god=False, credits=False):
             k:e[k] for k in ("seat","text","time","phase")}))
         if credits and "credit" in e:
             result[-1]["credit"]=e["credit"]
+            if e.get("executed"):
+                result[-1]["executed"]=e["executed"]
     return result
 
 

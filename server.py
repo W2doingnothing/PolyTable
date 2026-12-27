@@ -6,13 +6,11 @@ import socket
 import sqlite3
 import time
 import ipaddress
-import ssl
 from pathlib import Path
 from contextlib import suppress
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, Request, WebSocket, HTTPException
-from fastapi.responses import FileResponse
-from pydantic import ValidationError
+from transport import make_app, ROOT, MAX_BODY
+import handoff
 import httpx
 import uvicorn
 import engine as game
@@ -30,8 +28,6 @@ import ballots
 import werewolf
 from version import VERSION
 
-ROOT = Path(__file__).resolve().parent / "web"
-MAX_BODY = 65536
 MODEL_TIMEOUT = providers.DEFAULT_TIMEOUT
 ORDER_DELAY = 1.1
 
@@ -164,6 +160,9 @@ class Talk:
                           can_shuffle=True,can_fx=True,can_import=self.directory.can_import(),logos=clubs.LOGOS,can_sync_logo=self.shortcut is not None,
                           gods=werewolf.GODS, boards=[werewolf.recommendation(n) for n in range(werewolf.QUICK,werewolf.MAX_SEATS+1)],
                           presets=group["members"],active=self.active,can_restart=self.restart is not None)
+        if access=="director":
+            result.update(options=handoff.available(self),handoff_revision=len(room.get("handoffs",[])),
+                          expenses=dict(calls=room["calls"],cost=room["cost"],unknown=room["unknown"]))
         if not host and room and room.get("club"):
             # A public client's revision must not count hidden actions or other rooms.
             if room["stage"] in werewolf.PRIVATE and not info["god"]:
@@ -636,8 +635,10 @@ class Talk:
         if not host:
             allowed=(access=="player" and a in ("say","act","support") or
                      sharing.player(access) and a=="act" or
-                     access=="director" and a in ("pause","step","auto","act"))
+                     access=="director" and a in ("pause","step","auto","act","directorBind"))
             check(allowed and d.get("id") and d["id"]==self.share.get("room"),"没有操作权限")
+        if a=="directorBind":
+            check(access=="director","请使用房主交接入口")
         if a in activities.ACTIONS:
             return await activities.command(self,d)
         if a in ("member","create","editJournal","reflect","addPortrait","saveBoard","disclosure",
@@ -649,7 +650,9 @@ class Talk:
             role=d["role"]
             check(shared.get("club") and role in sharing.grants(shared),"授权对象已变化")
             if a=="issue":
+                options=handoff.authorize(self.models,d.get("options",[])) if role=="director" else {}
                 self.invites.issue(shared,role)
+                self.invites.options.update(options)
             else:
                 self.invites.revoke(role)
             self.signal()
@@ -801,45 +804,8 @@ class Talk:
                 override=access if r["queue"][0] not in sharing.humans(r) else None
                 self.commit_turn(r,d["value"],override)
                 return {}
-            elif a=="bind":
-                seat=d["seat"]
-                check(type(seat) is int and 0<=seat<len(r["seats"]) and seat not in sharing.humans(r),"请选择 AI 席位")
-                check(str(seat) not in r.get("deferred",{}),"该席已交票，下次行动前再交接")
-                check(d.get("model")!="human","真人席位不能中途变更")
-                check(d.get("current",r["seats"][seat]["model"])==r["seats"][seat]["model"],
-                      "席位模型已变化，请重新打开")
-                candidate=deepcopy(r)
-                for event in candidate["events"]:
-                    if event["seat"]==seat:
-                        event.setdefault("credit",candidate["seats"][seat]["model"])
-                scope=d.get("scope","match")
-                check(scope in ("once","match","default","restore"),"请选择交接范围")
-                current=candidate["seats"][seat]
-                previous=candidate.setdefault("once",{})
-                before=current["model"]
-                if scope=="restore":
-                    check(str(seat) in previous,"没有待撤销的临时交接")
-                    current["model"]=previous.pop(str(seat))
-                else:
-                    if scope=="once":
-                        previous.setdefault(str(seat),before)
-                    else:
-                        previous.pop(str(seat),None)
-                    current["model"]=d["model"]
-                candidate.setdefault("handoffs",[]).append(dict(step=r["step"],seat=seat,
-                    scope=scope,source=before,target=current["model"]))
-                self.configure(candidate)
-                if scope=="default":
-                    group=deepcopy(self.directory.items[r["club"]])
-                    member=next((p for p in group["members"] if p["character"]==current["character"]),None)
-                    check(member and member["model"]!="human","请核对本房角色")
-                    member["model"]=d["model"]
-                    self.directory.save_match(group,candidate)
-                    self.signal()
-                else:
-                    self.persist(candidate)
-                r.update(candidate)
-                return {}
+            elif a in ("bind","directorBind"):
+                return handoff.apply(self,r,d,access)
             elif a=="limit":
                 cfg=game.Setup.model_validate({**{k:r[k] for k in game.Setup.model_fields},
                      "budget":d["budget"],"limit":d["limit"],"output":d.get("output",r["output"])})
@@ -862,113 +828,3 @@ class Talk:
                 raise ValueError("不支持的操作")
         self.persist(r)
         return {}
-
-def make_app(talk,lan,origin):
-    app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
-
-    def auth(request):
-        token=request.headers.get("authorization","").removeprefix("Bearer ")
-        mode=talk.access(token,lan)
-        if not mode:
-            raise HTTPException(401,"请重新登录")
-        return mode
-
-    @app.middleware("http")
-    async def boundary(request,call_next):
-        from fastapi.responses import Response
-        if (request.headers.get("host")!=origin.split("//")[1] or
-                request.headers.get("origin",origin)!=origin):
-            return Response(status_code=403)
-        if request.method=="POST":
-            size=request.headers.get("content-length","")
-            if not size.isdigit() or int(size)>MAX_BODY:
-                return Response(status_code=413)
-        response=await call_next(request)
-        response.headers.update({"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
-            "Content-Security-Policy":"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' "+origin.replace("http","ws",1)+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
-        return response
-
-    @app.get("/")
-    async def index():
-        return FileResponse(ROOT/"index.html")
-
-    @app.get("/api/state")
-    async def state(request:Request,room:str="",view:str="self",club:str=""):
-        return talk.snapshot(auth(request),room,view,club)
-
-    @app.get("/api/portraits")
-    async def portrait_images(request:Request,club:str=""):
-        try:
-            return talk.portrait_images(auth(request),club)
-        except ValueError:
-            raise HTTPException(404,"无法查看头像库")
-
-    @app.post("/api/claim")
-    async def claim(request:Request):
-        if not lan:
-            raise HTTPException(403)
-        try:
-            async with talk.lock:
-                code=request.headers.get("authorization","").removeprefix("Bearer ")
-                token=talk.invites.claim(code)
-                talk.signal()
-                return {"token":token}
-        except ValueError:
-            raise HTTPException(401,"邀请无效")
-
-    @app.post("/api/do")
-    async def execute(request:Request):
-        auth(request)
-        try:
-            data=await request.json()
-            async with talk.lock:
-                return await talk.command(auth(request),data)
-        except HTTPException:
-            raise
-        except (KeyError,TypeError,AttributeError,ValidationError,IndexError,OverflowError):
-            raise HTTPException(400,"请检查必填内容、长度、成员数量及数值范围")
-        except ValueError as exc:
-            raise HTTPException(400,str(exc) if type(exc) is ValueError else "响应格式错误")
-        except sqlite3.Error:
-            raise HTTPException(400,"存档读写失败，请检查文件后重试")
-        except (OSError,httpx.HTTPError):
-            raise HTTPException(400,"连接或监听失败，请检查地址和网络")
-
-    @app.websocket("/events")
-    async def events(ws:WebSocket):
-        if ws.headers.get("origin")!=origin:
-            return await ws.close()
-        await ws.accept()
-        event=asyncio.Event()
-        try:
-            token=await asyncio.wait_for(ws.receive_text(),5)
-            talk.clients.add(event)
-            sent=None
-            while (access:=talk.access(token,lan)):
-                event.clear()
-                rev=talk.snapshot(access,"","self")["rev"] if lan else talk.revision
-                if rev!=sent:
-                    await ws.send_json({"rev":rev})
-                    sent=rev
-                received=asyncio.create_task(ws.receive())
-                changed=asyncio.create_task(event.wait())
-                try:
-                    done,_=await asyncio.wait([received,changed],timeout=8,return_when=asyncio.FIRST_COMPLETED)
-                    if received in done:
-                        return
-                finally:
-                    received.cancel()
-                    changed.cancel()
-            await ws.close(code=4001)
-        except Exception:
-            pass
-        finally:
-            talk.clients.discard(event)
-
-    @app.get("/{asset}")
-    async def assets(asset:str):
-        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js","ledger.js","growth.js","activities.js",
-                          *(f"logo-{key}.svg" for key in clubs.LOGOS)):
-            raise HTTPException(404)
-        return FileResponse(ROOT/asset)
-    return app

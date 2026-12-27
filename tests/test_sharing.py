@@ -6,6 +6,7 @@ from unittest.mock import patch
 import engine
 import server
 import sharing
+import ports
 from test_polytable import setup
 
 
@@ -71,6 +72,8 @@ class Invites(unittest.IsolatedAsyncioTestCase):
         self.assertIn("仅狼队可见",str(self.view("seat.1")))
         self.assertNotIn("仅狼队可见",str(self.view("seat.3")))
         self.assertIn("仅狼队可见",str(self.view("god")))
+        self.assertNotIn("仅狼队可见",str(list(ports.captions(r,"watch","all"))))
+        self.assertIn("仅狼队可见",str(list(ports.captions(r,"seat.0"))))
         for role in ("seat.0","seat.1"):
             with self.assertRaises(ValueError):
                 await self.app.command(role,action)
@@ -103,6 +106,37 @@ class Invites(unittest.IsolatedAsyncioTestCase):
         self.assertIn("other-tag",str(self.view("watch")))
         r["disclosure"]["models"]="hidden"
         self.assertNotIn("self-tag",str(engine.prompt(r)))
+
+    async def test_limited_handoff(self):
+        await self.match()
+        r=self.r
+        r["seats"][0]["model"]="demo"
+        model=dict(label="private-account",model="visible-id",protocol="openai",url="https://example.invalid")
+        await self.app.command("host",dict(action="model",model=model))
+        issue=dict(action="issue",shared=r["id"],role="director",options=[model["label"]])
+        await self.app.command("host",issue)
+        inv=self.app.invites
+        token=inv.claim(inv.pending["director"][0])
+        who=self.app.access(token,True)
+        view=self.view(who)
+        self.assertNotIn("options",self.view("god"))
+        self.assertNotIn("private-account",str(view))
+        self.assertNotIn("example.invalid",str(view))
+        grant=view["options"][0]
+        self.assertEqual(grant["model"],"visible-id")
+        change=dict(action="directorBind",id=r["id"],revision=0,seat=0,step=0,scope="once",key=grant["key"])
+        for invalid in (dict(id="other"),dict(key=model["label"]),dict(scope="default"),dict(seat=1)):
+            with self.assertRaises(ValueError):
+                await self.app.command(who,{**change,**invalid})
+        await self.app.command(who,change)
+        self.assertEqual(r["handoffs"][-1]["by"],"director")
+        with self.assertRaises(ValueError):
+            await self.app.command(who,change)
+        self.app.commit_turn(r,{"target":7})
+        self.assertEqual(r["seats"][0]["model"],"demo")
+        await self.app.command("host",dict(action="revoke",shared=r["id"],role="director"))
+        self.assertIsNone(self.app.access(token,True))
+        self.assertFalse(inv.options)
 
     async def test_director_control(self):
         await self.match()

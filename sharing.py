@@ -35,8 +35,11 @@ class Invitations:
     def __init__(self):
         self.pending={}
         self.sessions={}
+        self.options={}
 
     def revoke(self,role):
+        if role=="director":
+            self.options.clear()
         self.pending.pop(role,None)
         self.sessions.pop(role,None)
 
