@@ -7,11 +7,11 @@ const templates=[
 function characterLibrary(){
  const rows=data.presets.map((s,i)=>bt('editCharacter:'+i,face(s,40)+'<span class="fill"><b>'+esc(s.name)+'</b><small class="small cut">'+esc(s.intro||s.persona||'未填写介绍')+'</small></span><span class="badge cut">'+(isActive(s)?esc(bindingLabel(s.model)):'已停用')+'</span>','who')).join('')
  popup(esc(data.club.name)+' · 角色',bt('editCharacter:new',ic('plus')+'新建角色','btn primary')+
-  '<h3>我的角色</h3>'+(rows||'<p class="small">角色与往绩仅属于当前房间。</p>')+
+  portraitLibrary()+'<h3>我的角色</h3>'+(rows||'<p class="small">角色与往绩仅属于当前房间。</p>')+
   '<div class="rule"></div><h3>从模板开始</h3><div class="row models">'+templates.map((t,i)=>bt('template:'+i,face(t,30)+t.name+' · '+t.hint,'btn outline')).join('')+'</div>')
 }
 function bindingLabel(model){return model==='demo'?'离线演练':model==='human'?'真人':model}
-function avatarChoices(s){return members.map((z,j)=>opt(j,z[0],j===s.avatar)).join('')}
+function avatarChoices(s){return members.map((z,j)=>opt(j,z[0],j===s.avatar)).join('')+data.portraits.map(p=>opt(p.id,p.name,p.id===s.avatar)).join('')}
 function editCharacter(s={avatar:0,model:'demo'}){
  const results=Object.entries(data.standings[s.character]||{}).map(([mode,t])=>
   names[kind(mode)]+' '+t.wins+' 胜 '+(t.games-t.wins)+' 负').join(' · ')
@@ -19,7 +19,7 @@ function editCharacter(s={avatar:0,model:'demo'}){
   (s.character?'<p class="small">本房战绩　'+(results||'暂无胜负记录')+'</p>':'')+
   '<input name="character" type="hidden" value="'+(s.character||'')+'">'+
   '<div class="row">'+face(s,50)+input('名号','name',s.name||'','required maxlength="20"')+select('头像','avatar',avatarChoices(s))+'</div>'+
-  select('默认绑定', 'm', modelOptions(s.model))+
+  portraitLibrary()+select('默认绑定', 'm', modelOptions(s.model))+
   '<label class="row"><input type="checkbox" name="active" '+(isActive(s)?'checked':'')+'>激活角色，允许参加本房对局</label>'+
   '<label>性格与角色描述<textarea class="field" name="p" maxlength="600">'+esc(s.persona||'')+'</textarea></label>'+
   input('登场宣言（公开）','intro',s.intro||'','maxlength="120"')+

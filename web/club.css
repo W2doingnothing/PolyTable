@@ -105,3 +105,33 @@ dialog code{color:var(--ink);background:var(--soft)}
  .poster{min-height:0;padding-block:28px}.crewHead{margin-top:16px}
  .crewCard{padding-block:11px}
 }
+.seatMeta{display:grid;justify-items:center;min-width:0;max-width:100%;gap:3px}
+.seatMeta .nameplate{max-width:100%;line-height:1.25;white-space:nowrap}
+.seatModel{max-width:100%;font-size:11px;line-height:1.3;color:var(--sub);font-weight:500}
+.many .seatMeta{justify-items:start;max-width:calc(100% - 34px)}
+.many .seatModel{padding-inline:4px}
+.seat.active .seatModel{color:var(--accent)}
+@container (min-width:591px){
+ .many .seat:nth-child(even) .seatMeta{justify-items:end}
+}
+@container (max-width:590px){
+ .many .seatMeta{gap:1px}
+ .many .seatModel{font-size:10px;padding-inline:1px}
+}
+.seatOrder input{accent-color:var(--accent)}
+.ballot{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:8px}
+#act .ballot .move{margin:0;overflow-wrap:anywhere}
+#act .ballot .move:last-child{grid-column:1/-1}
+#act .ballot .move:focus-within{outline:2px solid var(--accent)}
+.face.portrait{background-color:var(--soft);background-position:center;background-size:cover}
+.portraitLibrary{margin-block:12px;min-width:0}
+.portraitGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:6px;max-height:210px;overflow:auto}
+.portraitTile{display:grid;gap:4px;justify-items:center;min-width:0;padding:8px 4px;background:var(--soft);border-radius:9px}
+.portraitTile .cut{max-width:100%;font-size:12px}
+.portraitTile:hover,.portraitTile:focus-visible{color:var(--accent);outline:1px solid currentColor;outline-offset:-1px}
+.portraitLibrary .field{min-width:0;max-width:100%}
+.previewPortrait,.portraitActions{margin-block:10px}
+.previewPortrait canvas{border-radius:var(--round);width:72px;height:72px}
+.portraitStatus{color:var(--accent)}
+.modelId{overflow-wrap:anywhere}
+.footstats .small{margin-block:5px}

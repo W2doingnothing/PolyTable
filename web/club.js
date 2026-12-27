@@ -91,7 +91,7 @@ async function clubAction(a,arg){
  case 'previewClub':{
   const p=await action('previewClub',{club:arg})
   modal.clubDelete={club:arg,confirm:p.confirm}
-  popup('删除整个房间？','<h3>'+esc(p.name)+'</h3><p>尾号 '+arg.slice(-6)+' · '+p.members+' 位角色 · '+p.count+' 局。此房间内所有角色、对局与记忆将永久删除。其他房间与模型库保留。</p><div class="spread">'+bt('close','取消','btn outline')+bt('deleteClub','确认永久删除','btn primary')+'</div>');break}
+  popup('删除整个房间？','<h3>'+esc(p.name)+'</h3><p>尾号 '+arg.slice(-6)+' · '+p.members+' 位角色 · '+p.portraits+' 个头像 · '+p.count+' 局。此房间内所有角色、对局与记忆将永久删除。其他房间与模型库保留。</p><div class="spread">'+bt('close','取消','btn outline')+bt('deleteClub','确认永久删除','btn primary')+'</div>');break}
  case 'deleteClub':{
   const result=await action('deleteClub',modal.clubDelete)
   await openClub(modal.clubDelete.club===clubId?result.club:clubId);break}

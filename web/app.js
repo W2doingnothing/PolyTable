@@ -31,7 +31,7 @@ function problem(message){
  else note(message)
 }
 function login(message=''){
- modal.close();sessionStorage.removeItem(tokenKey)
+ clearInterval(hunterTimer);clearPortraits();modal.close();sessionStorage.removeItem(tokenKey)
  data={};room=null;clubId='';lobby=false;draft='';roomId='';rev=-1;cursor=null;view='self'
  document.body.dataset.v=0
  app.innerHTML=`<main class="login center"><section><div class="brand">${logoImage(data.logo)}众弈</div><h1>加入共享房间</h1><p>在电脑的「局域网共享」中查看本次访问口令。</p>${panel('login',input('访问口令','token','','type="password" required autocomplete="off"')+submit('进入房间','primary wide'))}</section></main>`
@@ -49,6 +49,9 @@ function disconnect(){
 async function sync(fresh=false){
  const serial=++requestId
  const d=await api('state?room='+encodeURIComponent(roomId)+'&club='+encodeURIComponent(clubId)+'&view='+encodeURIComponent(view))
+ if(serial!==requestId)return
+ if(d.access==='host'&&!d.portraits)d.portraits=[]
+ await loadPortraits(d,serial)
  if(serial!==requestId)return
  const changed=room?.id!==d.room?.id
  if(changed){cursor=null;draft='';layout=Math.min(2,kind(d.room?.mode));if(layout<0)layout=0}
@@ -122,7 +125,7 @@ function author(i){
 }
 function modelTag(i,credit){
  if(i<0)return ''
- const s=room.seats[i],id=roomModels()[i],m=members[s.avatar]
+ const s=room.seats[i],id=roomModels()[i],m=members[s.avatar]||members[i%members.length]
  const label=credit?bindingLabel(credit):s.human?'真人':s.demo?'演练':id||'AI'
  return `<span class="model cut" style="--mc:${m[4]};--mb:${m[5]}">${esc(label)}</span>`
 }
@@ -162,10 +165,27 @@ function status(){
 function errorBox(){
  return room.error?bt('repair',ic('info')+'<span class="cut">'+esc(room.error)+'</span>','alert errorbox wide','处理异常'):''
 }
+function timing(t){
+ if(!t||t.ms===undefined)return ''
+ const seconds=x=>(x/1000).toFixed(2)+' 秒'
+ const values=[t.stage==='shot'?'猎人行动':'最近调用',t.status,'共 '+seconds(t.ms)]
+ if(t.headers_ms!==undefined)values.push('响应头 '+seconds(t.headers_ms))
+ if(t.content_ms!==undefined)values.push('收到响应头后首段内容 '+seconds(t.content_ms))
+ return '<p class="small">'+values.map(esc).join(' · ')+'</p>'
+}
+function meter(){
+ const m=room.meter
+ if(!m)return ''
+ const values=[]
+ if(m.usd!=null)values.push('约 $'+m.usd.toFixed(6))
+ if(m.unknown_usd)values.push('未折算 $'+m.unknown_usd.toFixed(6))
+ if(m.held)values.push('预留或待核销 ¥'+m.held.toFixed(6))
+ return '<p class="small">'+values.join(' · ')+'</p>'+timing(room.timing)+timing(room.shot_timing)
+}
 function details(){
  return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div><div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${s.role||''} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
  <div class="rule"></div><div class="controls"><div class="spread"><h2>${esc(cursor===null&&!room.result?room.phase:status())}</h2>${host()&&!room.result?tool('options','settings','房间设置'):''}</div>${errorBox()}${play()}${historyBar()}${textbtn('export','note','导出当前记录')}</div>
- ${host()?`<div class="footstats"><div class="cost spread"><div><small>调用 · ${room.tokens.toLocaleString()} tokens</small><strong>${room.calls} / ${room.limit}</strong></div><div><small>已知费用</small><strong>${room.unknown?'部分未知':'¥ '+room.cost.toFixed(4)}</strong></div></div></div>`:''}`
+ ${host()?`<div class="footstats"><div class="cost spread"><div><small>调用 · ${room.tokens.toLocaleString()} tokens</small><strong>${room.calls} / ${room.limit}</strong></div><div><small>已知费用</small><strong>${'¥ '+room.cost.toFixed(6)+(room.unknown?' + 待核对':'')}</strong></div></div>${meter()}</div>`:''}`
 }
 function composer(){
  return `<div class="composer"><textarea maxlength="1500" aria-label="输入发言" placeholder="说点什么，或输入 @ 点名…">${esc(draft)}</textarea><div class="spread">${textbtn('at','at','点名')}<div class="row"><span class="small">Enter 发送</span>${bt('send','发送'+ic('send',15),'btn primary send')}</div></div></div>`
@@ -189,18 +209,37 @@ function compare(){
  <div class="sheet scroll"><div class="wrap"><div class="mast"><div class="kicker"><i></i>${esc(status())}<i></i></div><h1>${esc(room.title)}</h1></div><div class="split">${cols}</div><div class="conclusion">${rest.map(message).join('')}</div></div></div>
  <div class="bfoot"><div class="wrap spread">${historyBar()||'<span></span>'}${play()}${room.mayChat?textbtn('write','chat','插话'):textbtn('details','settings','控制')}</div>${errorBox()}</div></main>`
 }
+function seatModel(i){
+ if(!host())return ''
+ const label=roomModels()[i],model=data.models.find(m=>m.label===label)
+ const full=model?.model||bindingLabel(label)
+ const title=model&&full!==label?label+' · '+full:full
+ return `<small class="seatModel cut" title="${esc(title)}">${esc(full)}</small>`
+}
 function stage(){
  const positions={2:[[7,50],[93,50]],3:[[10,25],[90,25],[50,100]],4:[[17,13],[83,13],[83,87],[17,87]],5:[[50,0],[95,35],[82,87],[18,87],[5,35]],6:[[50,0],[94,28],[94,72],[50,100],[6,72],[6,28]]}
  const n=room.seats.length,e=lines().at(-1)
  const seats=room.seats.map((s,i)=>{
   const [x,y]=positions[n]?.[i]||position(n,i)
   const alive=cursor===null?s.alive:e?.alive?.includes(i)
-  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','','查看成员')}<div class="nameplate cut">${alive?esc(s.name):'出局'}${s.role?' · '+s.role:''}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
+  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${alive?esc(s.name):'出局'}${s.role?' · '+s.role:''}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
  }).join('')
  return `<main class="scene c"><section class="theatre"><div class="night">${night}</div><div class="stagebar spread"><div class="fill"><div class="row">${switcher()}</div><h1>${esc(room.title)}</h1></div>${bt('log',ic('list')+'记录','btn glass')}</div>
  <div class="orbitspace"><div class="orbit ${n===6?'six':''} seats${n} ${n>6?'many':''}" style="--rows:${Math.ceil(n/2)}">${seats}<div class="quote ${data.running?'playing':''}"><div class="wave">${[6,12,9,18,12,21,15,8,14,10,5].map((h,j)=>`<i style="--h:${h}px;--d:-${j*.23}s"></i>`).join('')}</div><b class="gold">${room.error&&cursor===null?'行动已暂停':e?esc(author(e.seat)):'准备就绪'}</b>${room.error&&cursor===null?errorBox():'<p>'+esc(e?.text||'开始后将在这里显示发言')+'</p>'}<span class="small">${esc(status())}</span></div></div></div>
  <div class="deck center">${tool('prev','prev','上一条')}${play()}${tool('next','next','下一条')}${room.mayChat?textbtn('write','chat','插话'):tool('details','settings','控制')}</div></section>
  <aside class="log"><div class="spread loghead"><h2>发言记录</h2>${textbtn('details','people','成员与控制')}</div>${errorBox()}<div class="scroll stream">${transcript()}</div>${room.mayChat?composer():''}</aside></main>`
+}
+let hunterTimer
+function showHunterWait(){
+ clearInterval(hunterTimer)
+ const t=room?.timing
+ if(t?.stage!=='shot'||t.status!=='未完成'||!t.requested_at||!data.running||cursor!==null)return
+ const target=$('.quote .small')
+ if(!target)return
+ const start=Date.parse(t.requested_at),label=target.textContent
+ const refresh=()=>{target.textContent=label+' · 已等待 '+Math.max(0,Math.floor((Date.now()-start)/1000))+' 秒'}
+ refresh()
+ hunterTimer=setInterval(refresh,1000)
 }
 const FOLLOW_TOLERANCE_PX=2
 function render(fresh=false){
@@ -211,6 +250,7 @@ function render(fresh=false){
  const bottom=!old||top+old.clientHeight>=old.scrollHeight-FOLLOW_TOLERANCE_PX
  document.body.dataset.v=room?layout:0
  app.innerHTML=header()+((lobby||!room)&&host()?lobbyView():[chat,compare,stage][layout]())
+ showHunterWait()
  const el=$('.stream,.sheet')
  if(el)el.scrollTop=fresh?(layout===1?0:el.scrollHeight):bottom?el.scrollHeight:top
  if(typing&&$('main textarea')){const t=$('main textarea');t.focus();t.setSelectionRange(selection,selection)}
@@ -232,7 +272,8 @@ function models(index=-1,clone=false){
  <div class="catalog-scroll" role="group" aria-label="接口返回的模型"></div><div class="small" id="selection" aria-live="polite"></div></div>
  <div class="pair">${input('模型 ID','model',editing?m.model:'','required maxlength="180" placeholder="从列表选取或手动输入"')}${input('席位中显示的名称','label',label,'required maxlength="48" '+(editing?'readonly':'placeholder="自动生成，可修改"'))}</div>
  <details><summary>计费与请求选项</summary>
- <div class="pair">${input('输入单价 · 元 / 百万 token','input_price',clone?'':m.input_price??'','type="number" min="0" step="any"')}${input('输出单价 · 元 / 百万 token','output_price',clone?'':m.output_price??'','type="number" min="0" step="any"')}</div>
+ <div class="pair" ${data.can_fx?'':'hidden'}>${select('单价币种','currency',opt('CNY','人民币 ¥',m.currency!=='USD')+opt('USD','美元 $',m.currency==='USD'))}${input('手动汇率 · 1 美元兑人民币','cny_per_usd',m.cny_per_usd??'','type="number" min="0.000001" max="1000000" step="any"')}</div>
+ <div class="pair">${input('输入单价 / 百万 token','input_price',clone?'':m.input_price??'','type="number" min="0" step="any"')}${input('输出单价 / 百万 token','output_price',clone?'':m.output_price??'','type="number" min="0" step="any"')}</div>
  <label><input name="stream" type="checkbox" ${m.stream?'checked':''}> 流式接收</label> <label id="thinking"><input name="thinking" type="checkbox" ${m.thinking?'checked':''}> DeepSeek 思考模式</label> ${editing&&m.saved?'<label><input type="checkbox" name="clear"> 清除旧密钥</label>':''}
  <p class="small">多选时单价统一应用，可保存后逐项修改。思考模式可能需要更高的输出上限。兼容服务不支持用量流时请取消流式接收。</p></details>
  <p class="small">获取列表不发起对话。测试只调用当前模型 ID，可能计费。保存后在新建房间时给不同席位选择模型。</p>
@@ -247,7 +288,7 @@ function configureProvider(form,reset){
  if(reset){
   el.source.value='';el.secret.value='';el.secret.placeholder='填写此平台的调用密钥'
   el.url.value=pre.url;el.model.value=pre.model||''
-  el.input_price.value='';el.output_price.value=''
+  el.input_price.value='';el.output_price.value='';el.currency.value='CNY';el.cny_per_usd.value=''
   el.thinking.checked=false
   if(!el.label.readOnly){el.label.value='';form.manualName=false}
   clearCatalog(form)
@@ -334,12 +375,13 @@ function newRoom(k=2,o={}){
   <select name="m${i}" class="field" aria-label="选择模型">${modelOptions(s.model)}</select></div>
   <input type="hidden" name="cid${i}" value="${s.character||''}"><details><summary>选择本房角色与编辑资料</summary>
   <select aria-label="选择角色" name="preset${i}" class="field">${opt('','创建房间角色')+presets}</select>
-  ${input('登场宣言（公开）','intro'+i,s.intro||'','maxlength="120"')}${select('头像','avatar'+i,members.map((z,j)=>opt(j,z[0],j===s.avatar)).join(''))}
+  ${input('登场宣言（公开）','intro'+i,s.intro||'','maxlength="120"')}${select('头像','avatar'+i,avatarChoices(s))}
   <label>角色说明<textarea name="p${i}" maxlength="600" class="field">${esc(s.persona)}</textarea></label><p class="small">选用已有角色时，本局调整不改原卡。新建角色会随开局保存在本房。</p></details></fieldset>`
  }).join('')
  popup('开一局 · '+esc(data.club.name),`<div class="row models">${games.map(j=>bt('new:'+j,names[j],'btn '+(j===k?'primary':'outline'))).join('')}</div>`+
  panel('create',`<input type="hidden" name="mode" value="${modes[k]}">${input('对局名称','title',o.title||defaults[k],'required maxlength="120"')}
  ${wolf?select('参与人数','count',data.boards.map(b=>opt(b.size,b.size+' 人 · '+b.wolves+' 狼 '+b.gods.length+' 神 '+b.civilians+' 民'+(b.size>12?' · 实验':''),b.size===n)).join('')):''}
+ <label class="row seatOrder" ${data.can_shuffle?'':'hidden'}><input type="checkbox" name="shuffle" ${o.shuffle===false?'':'checked'}>随机座号 · 同房上局的角色换座</label>
  <p class="small" id="rules"></p><p class="small">最多一席真人。开局后点开始才会调用模型。仅离线演练时不收费。</p>
  ${cards}<details><summary>预算与输出限制</summary>${limits(o)}${number('单次最大输出 token','output',o.output??800,128,8192)}<label><input name="local" type="checkbox" ${o.local?'checked':''}> 仅允许本机模型</label></details>
  <p class="small" id="estimate"></p>${submit('创建对局','primary wide')}`),true)
@@ -379,6 +421,11 @@ function act(){
   popup('选择行动',panel('act','<input type="hidden" name="step" value="'+t.step+'"><div class="row models">'+t.hand.map(v=>'<span class="badge">'+esc(v)+'</span>').join('')+'</div><p class="small">'+esc(t.label)+'</p>'+t.options.map((v,i)=>'<label class="move row"><input type="radio" required name="target" value="'+(i+1)+'">'+esc(v)+'</label>').join('')+submit('打出','primary wide')))
   return
  }
+ if(room.mode==='wolf'&&['vote','revote'].includes(room.stage)){
+  const choices=t.targets.map(n=>`<label class="move row"><input type="radio" required name="target" value="${n}">${n?face(room.seats[n-1],30)+esc(author(n-1)):ic('x',18)+'弃票'}</label>`).join('')
+  popup(room.stage==='vote'?'放逐投票':'平票复投',panel('act',`<input type="hidden" name="step" value="${t.step}"><p class="small">票型将在本轮投票结束后公布。弃票不计入任何人的得票。</p><div class="ballot">${choices}</div>${submit('确认投票','primary wide')}`))
+  return
+ }
  const judge=room.stage==='judge'
  const scores=['逻辑','回应','证据','表达']
  const table=judge?[0,1].map(k=>`<h3>${k?'反方':'正方'}</h3>`+[40,30,20,10].map((max,i)=>`<div class="pair">${number(scores[i]+' / '+max,'s'+k+i,max,0,max)}${select('发言编号','r'+k+i,room.events.filter(e=>e.seat===k).map(e=>opt(e.id,'#'+e.id+' '+e.text.slice(0,18))).join(''))}</div>`).join('')).join(''):''
@@ -387,7 +434,7 @@ function act(){
  <textarea name="text" aria-label="发言或说明" class="field" rows="4" maxlength="3000" ${t.targets.length?'placeholder="说明（可选）"':'required placeholder="填写发言或评分理由"'}></textarea>${submit('确认提交','primary wide')}`),judge)
 }
 function options(){
- popup('房间设置',panel('limit',limits(room)+number('单次最大输出 token','output',room.setup.output,128,8192)+'<p class="small">费用阈值按已返回的用量检查，单次请求可能超出。未知用量会暂停已设置费用阈值的房间。</p>'+submit('保存限额'))+
+ popup('房间设置',panel('limit',limits(room)+number('单次最大输出 token','output',room.setup.output,128,8192)+'<p class="small">按请求字节数估算输入，按最大输出来预留本步费用。实际扣费以供应商为准。设置阈值后，估算超额或用量未知时暂停。</p>'+submit('保存限额'))+
  (room.stage==='judge'?panel('judge',select('替换裁判','judge',modelOptions(roomModels()[2],false))+submit('更换裁判')):'')+
  '<div class="rule"></div>'+bt('end','提前结束本局','btn outline wide'))
 }
@@ -422,6 +469,9 @@ async function dispatch(key){
  case 'clone':models(i,true);break
  case 'models':models(arg===undefined?-1:i);break
  case 'characters':characterLibrary();break
+ case 'pickPortrait':if(!$('#character'))editCharacter({avatar:i,model:'demo'});else pickPortrait(i);break
+ case 'addPortrait':await addPortrait();break
+ case 'discardPortrait':resetPortrait($('.portraitLibrary'));break
  case 'editCharacter':editCharacter(data.presets[i]);break
  case 'template':editCharacter(templates[i]);break
  case 'suggest':await suggestCharacter(arg==='demo');break
@@ -437,7 +487,10 @@ async function dispatch(key){
  case 'log':popup('发言记录',transcript());modal.scrollTop=modal.scrollHeight;break
  case 'person':{
   const s=room.seats[i]
-  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div><p>${esc(s.role||'')}</p><p>${esc(s.intro||'')}</p><p>${esc(room.setup?.seats[i].persona||'')}</p>${host()&&!s.human&&!room.result?panel('bind','<input name="seat" type="hidden" value="'+i+'">'+select('交接模型','model',modelOptions(roomModels()[i],false))+select('生效范围','scope',opt('match','仅本局')+opt('once','仅该角色下一步')+opt('default','本局及以后'))+'<p class="small">新模型将收到该角色的资料、可见的对局记录和个人往绩。本局调用上限仍为 '+room.limit+' 次，使用付费模型前请核对预算。</p>'+submit('更换模型')):''}${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
+  const model=data.models?.find(m=>m.label===roomModels()[i])
+  const identity=model?'<p class="small modelId">当前模型　'+esc(model.model)+'</p>':''
+  const cancel=host()&&!room.result&&room.temporary?.includes(String(i))?bt('restoreBind:'+i,'撤销本步临时交接','btn outline wide'):''
+  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div>${identity}${cancel}<p>${esc(s.role||'')}</p><p>${esc(s.intro||'')}</p><p>${esc(room.setup?.seats[i].persona||'')}</p>${host()&&!s.human&&!room.result?panel('bind','<input name="current" type="hidden" value="'+esc(roomModels()[i])+'"><input name="seat" type="hidden" value="'+i+'">'+select('交接模型','model',modelOptions(roomModels()[i],false))+select('生效范围','scope',opt('match','仅本局')+opt('once','仅该角色下一步')+opt('default','本局及以后'))+'<p class="small">新模型将收到该角色的资料、可见的对局记录和个人往绩。本局调用上限仍为 '+room.limit+' 次，使用付费模型前请核对预算。</p>'+submit('更换模型')):''}${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
  case 'write':write();break
  case 'at':popup('点名',room.seats.map((s,j)=>bt('mention:'+j,face(s,30)+esc(s.name),'who')).join(''));break
  case 'mention':write('@'+room.seats[i].name+' ');break
@@ -449,7 +502,13 @@ async function dispatch(key){
   const link=document.createElement('a')
   link.href=URL.createObjectURL(new Blob([room.title+'\n\n'+lines().map(e=>'#'+e.id+' '+e.phase+' · '+author(e.seat)+'\n'+e.text).join('\n\n')],{type:'text/plain;charset=utf-8'}))
   link.download='PolyTable-'+room.id+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);break}
- case 'repair':popup('需要处理','<p>'+esc(room.error)+'</p>'+bt('step','仅重试本步','btn primary')+bt('options','调整设置','btn outline')+(room.task?bt('act','手动接管','btn primary'):'')+bt('step','重试','btn outline'));break
+ case 'repair':{
+  const seat=room.next
+  const handoff=seat>=0&&!room.seats[seat].human?bt('person:'+seat,'交接 '+esc(author(seat))+' 的模型','btn outline wide'):
+   room.reveal&&!room.god?bt('as:all','切换全知视角查看故障席位','btn outline wide'):''
+  popup('需要处理','<p>'+esc(room.error)+'</p>'+meter()+handoff+bt('step','仅重试本步','btn primary')+bt('options','调整设置','btn outline')+(room.task?bt('act','手动接管','btn outline'):''))
+  break}
+ case 'restoreBind':await change('bind',{seat:i,scope:'restore',current:roomModels()[i]});break
  case 'act':act();break
  case 'options':options();break
  case 'end':popup('提前结束','<p>将保存已有记录，不判定胜负。此操作不能撤销。</p>'+bt('finish','确认结束','btn primary'));break
@@ -471,7 +530,7 @@ async function dispatch(key){
 
 function modelPayload(form){
  const f=new FormData(form),price=k=>f.get(k)===''?null:+f.get(k)
- const model={label:f.get('label').trim(),protocol:f.get('protocol'),url:f.get('url'),model:f.get('model').trim(),stream:f.has('stream'),thinking:f.has('thinking'),input_price:price('input_price'),output_price:price('output_price')}
+ const model={label:f.get('label').trim(),protocol:f.get('protocol'),url:f.get('url'),model:f.get('model').trim(),stream:f.has('stream'),thinking:f.has('thinking'),...(data.can_fx?{currency:f.get('currency'),cny_per_usd:price('cny_per_usd')}:{}),input_price:price('input_price'),output_price:price('output_price')}
  return {model,source:f.get('source'),new:f.get('editing')==='no',extra:Array.from(form.chosen).slice(1),secret:f.get('secret'),clear:f.has('clear')}
 }
 async function saveModel(test){
@@ -487,12 +546,12 @@ async function submitForm(form){
  case 'login':token=f.get('token').trim();await connect();break
  case 'newClub':await openClub((await action('newClub',{name:f.get('name')})).club);break
  case 'character':await action('member',{...clubContext(),active:f.has('active'),seat:seatValue(f,'')});await sync();characterLibrary();break
- case 'bind':await change('bind',{seat:+f.get('seat'),model:f.get('model'),scope:f.get('scope')});break
+ case 'bind':await change('bind',{current:f.get('current'),seat:+f.get('seat'),model:f.get('model'),scope:f.get('scope')});break
  case 'model':await saveModel(false);break
  case 'create':{
   const mode=f.get('mode')
   const seats=Array.from(form.querySelectorAll('fieldset:not([disabled])'),(_,i)=>seatValue(f,i))
-  const setup={mode,seats,title:f.get('title'),order:f.get('order')||'round',blind:f.has('blind'),rounds:+f.get('rounds')||1,limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output'),local:f.has('local')}
+  const setup={mode,seats,...(data.can_shuffle?{shuffle:f.has('shuffle')}:{}),title:f.get('title'),order:f.get('order')||'round',blind:f.has('blind'),rounds:+f.get('rounds')||1,limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output'),local:f.has('local')}
   await change('create',{...clubContext(),setup});break}
  case 'limit':await change('limit',{limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output')});break
  case 'judge':await change('judge',{model:f.get('judge')});break

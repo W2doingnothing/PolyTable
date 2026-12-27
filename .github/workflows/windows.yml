@@ -43,6 +43,7 @@ jobs:
           node --check web/app.js
           node --check web/characters.js
           node --check web/club.js
+          node --check web/portraits.js
           node --check scripts/render-icons.cjs
       - name: Browser regression
         run: |

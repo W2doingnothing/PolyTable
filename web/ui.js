@@ -42,6 +42,7 @@ const animal=[
 '<circle cx="16" cy="22" r="12" fill="#333"/><circle cx="62" cy="22" r="12" fill="#333"/><ellipse cx="39" cy="43" rx="32" ry="27" fill="white"/><ellipse cx="24" cy="43" rx="10" ry="12" fill="#97979c"/><ellipse cx="54" cy="43" rx="10" ry="12" fill="#97979c"/>',
 '<path d="M10 50Q8 14 40 13Q70 12 71 50Q70 72 40 72T10 50Z" fill="#41699c"/><path d="M14 48Q15 27 40 36Q67 25 66 50Q63 71 40 70T14 48Z" stroke="none" fill="white"/>']
 function av(i,size=40){
+ if(Number.isInteger(i)&&i>=members.length)return '<span class="face portrait portrait-'+i+'" style="--size:'+size+'px" aria-hidden="true"></span>'
  if(i<0)return '<span class="face me" style="--size:'+size+'px">我</span>'
  return '<span class="face" style="--size:'+size+'px;background:'+members[i][3]+'"><svg viewBox="0 0 80 80" aria-hidden="true"><g stroke="#282831" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M15 85Q20 54 40 60Q61 55 67 85" fill="'+['#3462ba','#f49a50','#267c73','#f67564','#222','#eab857'][i]+'"/>'+animal[i]+'<g fill="#242433" stroke="none"><ellipse cx="26" cy="43" rx="3" ry="4.2"/><ellipse cx="54" cy="43" rx="3" ry="4.2"/><path d="M35 49q5-3 10 0-4 8-10 0Z"/><g fill="#ff8d80" opacity=".7"><ellipse cx="19" cy="53" rx="5" ry="2.6"/><ellipse cx="61" cy="53" rx="5" ry="2.6"/></g></g><path d="M40 52q-3 7-8 3m8-3q3 7 8 3" stroke-width="2" fill="none"/></g></svg></span>'
 }
