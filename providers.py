@@ -50,6 +50,15 @@ class Model(Spec):
     url: str = Field(max_length=500)
     model: str = Field(min_length=1,max_length=180)
     stream: bool = True
+    account: str = Field(default="",max_length=40)
+    timeout: int = Field(140,ge=5,le=600)
+    context_limit: int = Field(0,ge=0,le=2000000)
+    output_limit: int = Field(8192,ge=128,le=8192)
+    retries: int = Field(0,ge=0,le=3)
+    backups: list[str] = Field(default_factory=list,max_length=5)
+    provider_limit: int = Field(4,ge=1,le=32)
+    account_limit: int = Field(4,ge=1,le=32)
+    model_limit: int = Field(4,ge=1,le=32)
     currency: Literal["CNY","USD"] = "CNY"
     cny_per_usd: float | None = Field(None,ge=0.000001,le=1000000)
     input_price: float | None = Field(None,ge=0,le=1000000)
@@ -187,7 +196,7 @@ async def request(m, messages, maximum, key=None, diagnostic=None):
     diag={} if diagnostic is None else diagnostic
     started=time.monotonic()
     diag.update(stream=m["stream"],finish="none",chars=0,terminal=False)
-    async with httpx.AsyncClient(timeout=httpx.Timeout(90,connect=12),trust_env=False,verify=tls_context()) as client:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(m.get("timeout",90),connect=12),trust_env=False,verify=tls_context()) as client:
         async with client.stream("POST",url,json=data,headers=headers) as res:
             diag["headers_ms"]=round((time.monotonic()-started)*1000)
             diag["http"]=res.status_code

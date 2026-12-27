@@ -22,6 +22,7 @@ import characters
 import clubs
 import portraits
 import billing
+import ledger
 import werewolf
 from version import VERSION
 
@@ -86,8 +87,12 @@ class Talk:
         self.share={}
         self.codes={}
         self.lan=None
+        self.workers={}
+        self.inflight={}
+        self.capacity_changed=asyncio.Event()
         self.active=None
         self.worker=None
+        ledger.init(self.db,self.rooms)
         self.revision=0
         self.lock=asyncio.Lock()
         self.clients=set()
@@ -98,6 +103,15 @@ class Talk:
                 r.update(unknown=True,error="上次调用中断，进度已保留，请核对消耗后重试")
                 with self.db:
                     clubs.store(self.db,r["id"],r)
+
+    def running(self):
+        return set(self.workers) | ({self.active} if self.active else set())
+
+    def stopped(self,key):
+        self.workers.pop(key,None)
+        self.active=next(iter(self.workers),None)
+        self.worker=self.workers.get(self.active)
+        self.signal()
 
     def save(self,key,value):
         with self.db:
@@ -132,14 +146,14 @@ class Talk:
         info=game.public_room(room,access,view) if room else None
         result={"version":VERSION,"logo":self.directory.logo,"access":access,"rev":self.revision,"room":info,
                 "rooms":[dict(id=o["id"],title=o["title"],mode=o["mode"],done=not o["queue"]) for o in rooms],
-                "running":bool(room and self.active==room["id"])}
+                "running":bool(room and room["id"] in self.running())}
         if host:
             result.update(share=self.share,providers=providers.PRESETS,models=[{k:v for k,v in m.items() if k!="ref"} |
                           {"saved":bool(m.get("ref"))} for m in self.models.values()],
                           portraits=portraits.catalog(self.db,group["id"]),portrait_side=portraits.SIDE,
                           portrait_limit=portraits.MAX_PORTRAITS,portrait_name=portraits.MAX_NAME,
                           standings=characters.standings(rooms,group["id"]),
-                          running_club=self.rooms.get(self.active,{}).get("club"),
+                          running_ids=sorted(self.running()),running_club=self.rooms.get(self.active,{}).get("club"),
                           club=group,clubs=[dict(id=g["id"],name=g["name"]) for g in self.directory.items.values()],
                           can_shuffle=True,can_fx=True,can_import=self.directory.can_import(),logos=clubs.LOGOS,can_sync_logo=self.shortcut is not None,
                           gods=werewolf.GODS, boards=[werewolf.recommendation(n) for n in range(werewolf.QUICK,werewolf.MAX_SEATS+1)],
@@ -218,10 +232,12 @@ class Talk:
         self.owner=""
         self.signal()
         await self.stop_share()
-        if self.worker:
-            self.worker.cancel()
-            with suppress(asyncio.CancelledError):
-                await self.worker
+        tasks=list(self.workers.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks,return_exceptions=True)
+        self.workers.clear()
+        self.active=self.worker=None
         self.db.close()
 
     def commit_turn(self,r,action):
@@ -229,6 +245,12 @@ class Talk:
         candidate=deepcopy(r)
         seat=candidate["queue"][0]
         game.accept(candidate,action)
+        if candidate["records"]:
+            latest=candidate["records"][-1]
+            if latest["step"]==r["step"] and latest["status"]=="完成":
+                for event in candidate["events"][len(r["events"]):]:
+                    if event.get("seat")==seat and "credit" in event:
+                        event["credit"]=latest["model"]
         previous=candidate.get("once",{}).pop(str(seat),None)
         if previous is not None:
             candidate["seats"][seat]["model"]=previous
@@ -236,12 +258,25 @@ class Talk:
         r.update(candidate)
 
     async def run(self,r,auto):
+        retry=0
         try:
             while r["queue"]:
                 i=r["queue"][0]
                 if r["human"]==i:
                     break
-                model=self.model_for(r,i)
+                primary=self.model_for(r,i)
+                model=primary
+                if primary:
+                    switch=retry-primary.get("retries",0)-1
+                    if switch>=0:
+                        model=self.models.get(primary["backups"][switch])
+                        if not model or r["local"] and not providers.local(model["url"]):
+                            r["error"]="备用模型已不可用或越过本机限制，已暂停"
+                            self.persist(r)
+                            break
+                    while not ledger.capacity(self.db,model,self.inflight):
+                        self.capacity_changed.clear()
+                        await self.capacity_changed.wait()
                 if r["calls"]>=r["limit"] or r["budget"] and (r["unknown"] or r["cost"]>=r["budget"]):
                     r["error"]="达到调用或费用上限，或用量未知。请调整限额后继续。"
                     self.persist(r)
@@ -251,7 +286,13 @@ class Talk:
                     req[-1]["content"]+="\n前一次行动无效。严格按格式重新提交。"
                 record=dict(seat=i,model=r["seats"][i]["model"],step=r["step"],status="未完成")
                 record["stage"]=r["stage"]
-                blocked=billing.prepare(r,record,model,req)
+                output=min(r["output"],model.get("output_limit",r["output"])) if model else r["output"]
+                blocked=billing.prepare({**r,"output":output},record,model,req)
+                if model:
+                    record.update(account=model.get("account") or "未命名",model=model["label"],purpose="对局")
+                    if model.get("context_limit") and record["prompt_bytes"]+output>model["context_limit"]:
+                        blocked="输入字节估算与输出上限超出模型上下文，已暂停"
+                    blocked=blocked or ledger.preflight(self.db,r,record)
                 if blocked:
                     r["error"]=blocked
                     self.persist(r)
@@ -270,7 +311,15 @@ class Talk:
                 diag={}
                 try:
                     if model:
-                        text,usage=await asyncio.wait_for(providers.request(model,req,r["output"],diagnostic=diag),MODEL_TIMEOUT)
+                        self.inflight[r["id"]]=model
+                        timeout=model.get("timeout",MODEL_TIMEOUT)
+                        if timeout==140:
+                            timeout=MODEL_TIMEOUT
+                        try:
+                            text,usage=await asyncio.wait_for(providers.request(model,req,output,diagnostic=diag),timeout)
+                        finally:
+                            self.inflight.pop(r["id"],None)
+                            self.capacity_changed.set()
                         diag.pop("reported",None)
                         billing.settle(r,record,usage)
                         action=providers.decode(r,text)
@@ -282,6 +331,7 @@ class Talk:
                     record.update(diag,status="完成")
                     record["ms"]=round((time.monotonic()-started)*1000)
                     self.commit_turn(r,action)
+                    retry=0
                 except asyncio.CancelledError:
                     record["status"]="已取消"
                     r["error"]="已取消，当前行动未提交，可重试"
@@ -309,6 +359,10 @@ class Talk:
                         msg="存档写入失败，请检查磁盘空间"
                     else:
                         msg="模型请求或响应格式异常，请检查连接及协议"
+                    if (model and not isinstance(exc,sqlite3.Error) and not r["unknown"]
+                            and retry<primary.get("retries",0)+len(primary.get("backups",[]))):
+                        retry+=1
+                        continue
                     if model or r["attempts"]>=2:
                         r["error"]=("待裁决 · " if r["stage"]=="judge" else "")+msg+"。已暂停，可重试本次行动"
                         if model:
@@ -330,13 +384,45 @@ class Talk:
                     break
                 await asyncio.sleep(ORDER_DELAY)
         finally:
-            self.active=self.worker=None
-            self.signal()
+            self.stopped(r["id"])
 
     def release_key(self,ref):
         if (ref and all(m.get("ref")!=ref for m in self.models.values())
                 and not self.db.execute("SELECT 1 FROM imported WHERE ref=?", (ref,)).fetchone()):
             providers.credential(ref,"")
+
+    async def auxiliary(self,key,model,messages,purpose,secret=None,maximum=512):
+        # Like a turn, reserve synchronously and keep failed calls on the ledger.
+        key=self.directory.select(key)["id"]
+        check(ledger.capacity(self.db,model,self.inflight),"已达并发上限，请稍后再试")
+        record=dict(model=model["label"],account=model.get("account") or "未命名",
+                    purpose=purpose,status="未完成")
+        cap=min(maximum,model.get("output_limit",maximum))
+        job=dict(id="aux-"+secrets.token_hex(12),club=key,mode="房务",budget=0,
+                 tokens=0,cost=0,output=cap)
+        blocked=billing.prepare(job,record,model,messages) or ledger.preflight(self.db,job,record)
+        check(not blocked,blocked)
+        check(not model.get("context_limit") or record["prompt_bytes"]+cap<=model["context_limit"],
+              "预计超过模型上下文")
+        with self.db:
+            ledger.save(self.db,job,1,record)
+        self.inflight[job["id"]]=model
+        diag={}
+        try:
+            reply,usage=await asyncio.wait_for(providers.request(model,messages,cap,secret,diagnostic=diag),
+                                               min(45,model.get("timeout",45)))
+            billing.settle(job,record,usage)
+            record["status"]="完成"
+            return reply
+        finally:
+            self.inflight.pop(job["id"],None)
+            self.capacity_changed.set()
+            if record["status"]=="未完成":
+                record["status"]="失败"
+                if "reported" in diag:
+                    billing.settle(job,record,diag["reported"])
+            with self.db:
+                ledger.save(self.db,job,1,record)
 
     async def settings(self,a,d):
         if a=="preset":
@@ -358,8 +444,8 @@ class Talk:
                 return dict(name=name,avatar=secrets.randbelow(6),intro="在下"+name+"，愿以此局会友。")
             check(label in self.models,"请先选择演练或已保存的模型")
             prompt='为自己取一个中文名号，选择头像编号 0-5，写一句登场宣言。仅输出 JSON {"name":"名号","avatar":0,"intro":"一句话"}'
-            reply,_=await asyncio.wait_for(providers.request(self.models[label],
-                [{"role":"user","content":prompt}],512),45)
+            reply=await self.auxiliary(d.get("club",""),self.models[label],
+                [{"role":"user","content":prompt}],"拟卡")
             result=json.loads(reply)
             check(isinstance(result,dict) and set(result)=={"name","avatar","intro"},"命名结果格式无效")
             portraits.verify(self.db,None,game.Seat.model_validate(result).avatar)
@@ -372,6 +458,7 @@ class Talk:
             check(not any(s["model"]==label for s in self.presets),"请先在角色库中更换绑定的模型")
             check(not any(s["model"]==label for g in self.directory.items.values() for s in g["members"]),
                   "请先更换房内角色绑定的模型")
+            check(not any(label in m.get("backups",[]) for m in self.models.values()),"请先移除备用模型引用")
             updated=self.models.copy()
             m=updated.pop(label)
             self.save("models",updated)
@@ -382,6 +469,9 @@ class Talk:
         if a=="catalog":
             raw={**raw,"model":"catalog","label":"catalog"}
         model=providers.config(raw)
+        chain=model["backups"]
+        check(len(set(chain))==len(chain) and all(k in self.models and k!=model["label"] for k in chain),
+              "请检查备用模型顺序，不能重复或引用自身")
         old=self.models.get(model["label"],{}) if a!="catalog" else {}
         source=self.models[d["source"]] if d.get("source") else old
         secret=d.get("secret","").strip()
@@ -396,14 +486,17 @@ class Talk:
         if secret:
             providers.headers_for(model,secret)
         if a=="test":
-            reply,_=await asyncio.wait_for(providers.request(model,[{"role":"user","content":'只回复 {"ok":true}'}],
-                                                            512,secret or None),45)
+            reply=await self.auxiliary(d.get("club",""),model,
+                [{"role":"user","content":'只回复 {"ok":true}'}],"连通性",secret or None)
             check(reply,"模型没有返回文本")
             try:
                 structured=json.loads(reply)=={"ok":True}
             except ValueError:
                 structured=False
             return {"message":"连接成功 · "+("JSON 正常" if structured else "返回文本，未验证 JSON")}
+        if old and (old["url"],old["protocol"],old["model"])!=(model["url"],model["protocol"],model["model"]):
+            check(not any(model["label"] in m.get("backups",[]) for m in self.models.values()),
+                  "请先解除备用授权再更换地址或模型")
         extra=d.get("extra",[])
         check(isinstance(extra,list) and len(extra)<=49,"每次最多添加 50 个模型")
         if d.get("new"):
@@ -414,7 +507,7 @@ class Talk:
             prefix=model["label"].split(" · ",1)[0][:18]
             label=(prefix+" · "+mid)[:48]
             check(label not in self.models and label not in batch,"名称重复，请分批保存或更换名称")
-            batch[label]=providers.config({**raw,"label":label,"model":mid})
+            batch[label]=providers.config({**raw,"label":label,"model":mid,"backups":[],"retries":0})
         if secret:
             model["ref"]=secrets.token_hex(16)
             providers.credential(model["ref"],secret)
@@ -434,7 +527,7 @@ class Talk:
 
     def delete_room(self,r,d):
         rid=r["id"]
-        check(self.active!=rid,"请先暂停该房间")
+        check(rid not in self.running(),"请先暂停该房间")
         check(self.share.get("room")!=rid,"请先关闭该房间的共享")
         row=self.db.execute("SELECT body FROM data WHERE id=?",(rid,)).fetchone()
         check(row is not None,"房间已不存在")
@@ -450,6 +543,7 @@ class Talk:
             with self.db:
                 deleted=self.db.execute("DELETE FROM data WHERE id=? AND body=?",(rid,row[0]))
                 check(deleted.rowcount==1,"房间有变化，请重新确认")
+                ledger.detach(self.db,rid)
                 self.db.execute("CREATE TABLE IF NOT EXISTS deletion_audit (room TEXT, step INTEGER, at TEXT)")
                 self.db.execute("INSERT INTO deletion_audit VALUES (?,?,CURRENT_TIMESTAMP)",(rid,r["step"]))
         except sqlite3.Error:
@@ -463,6 +557,15 @@ class Talk:
         host=access=="host"
         if not host:
             check(access=="player" and a in ("say","act","support") and d.get("id")==self.share["room"],"没有操作权限")
+        if a=="pauseAll":
+            tasks=list(self.workers.values())
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
+            self.workers.clear()
+            self.active=self.worker=None
+            self.signal()
+            return {}
         if a=="shortcut":
             check(host and self.shortcut and d["logo"]==self.directory.logo,"请在桌面确认当前图标")
             await asyncio.to_thread(self.shortcut,self.directory.logo)
@@ -482,6 +585,13 @@ class Talk:
             self.models=self.directory.transfer(self.models,d["confirm"])
             self.signal()
             return {"message":"已导入旧模型配置，未测试连接"}
+        if a in ("expenses","limits"):
+            key=self.directory.select(d["club"])["id"]
+            if a=="limits":
+                ledger.configure(self.db,key,d)
+                self.capacity_changed.set()
+                self.signal()
+            return ledger.report(self.db,self.directory.items,key,d.get("period","day"),d.get("group","model_id"))
         if a=="saveBoard":
             result=self.directory.save_board(d)
             self.signal()
@@ -495,7 +605,7 @@ class Talk:
             self.signal()
             return result
         if a in ("previewClub","deleteClub"):
-            result=self.directory.delete(d,self.rooms,self.active,self.share.get("room"))
+            result=self.directory.delete(d,self.rooms,self.running(),self.share.get("room"))
             if a=="deleteClub":
                 self.signal()
             return result
@@ -532,12 +642,12 @@ class Talk:
             await self.start_share(r["id"],d["ip"])
             return {}
         if a=="pause":
-            check(self.active==r["id"],"当前未运行")
-            self.worker.cancel()
+            task=self.workers.get(r["id"])
+            check(task,"当前未运行")
+            task.cancel()
             with suppress(asyncio.CancelledError):
-                await self.worker
-            self.active=self.worker=None
-            self.signal()
+                await task
+            self.stopped(r["id"])
             return {}
         if a=="support":
             side=d["side"]
@@ -551,7 +661,7 @@ class Talk:
             text=d["text"].strip()
             check(0<len(text)<=1500,"请输入 1 到 1500 字")
             game.add(r,-2 if host else -3,text)
-            if self.active!=r["id"]:
+            if r["id"] not in self.running():
                 game.prioritize(r,text)
             elif "@" in text:
                 # The current actor owns its request. Only re-order subsequent turns.
@@ -559,13 +669,13 @@ class Talk:
                 game.prioritize(r,text)
                 r["queue"].insert(0,current)
         else:
-            check(not self.active,"请先暂停正在运行的房间")
+            check(r["id"] not in self.running(),"请先暂停正在运行的房间")
             check(d.get("step")==r["step"],"回合已变化，请刷新后重试")
             if a in ("auto","step"):
                 check(r["queue"][0]!=r["human"],"等待真人操作")
                 self.configure(r)
                 self.active=r["id"]
-                self.worker=asyncio.create_task(self.run(r,a=="auto"))
+                self.workers[r["id"]]=self.worker=asyncio.create_task(self.run(r,a=="auto"))
                 self.signal()
                 return {}
             elif a=="act":
@@ -721,7 +831,7 @@ def make_app(talk,lan,origin):
 
     @app.get("/{asset}")
     async def assets(asset:str):
-        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js",
+        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js","ledger.js",
                           *(f"logo-{key}.svg" for key in clubs.LOGOS)):
             raise HTTPException(404)
         return FileResponse(ROOT/asset)

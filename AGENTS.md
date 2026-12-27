@@ -56,3 +56,4 @@
 - web/portraits.js 复用原生文件选择与 Canvas 预览，portraits.py 只接收固定尺寸 RGBA，生成无原图元数据的 PNG。头像库与整房删除共用数据库事务，局域网仅投影共享对局所用头像。不要往对局快照塞入图像、用户路径或密钥。
 - billing.prepare / settle 记录单局模型请求预留和结算。completion.read 只记录安全计时与结束信息。tests/test_table.py 覆盖错位排座、弃票、头像权限和回滚、流尾等待、猎人超时交接和费用。新增浏览器脚本也需 node --check。
 - web/boards.js 管理分人数草稿与模板。werewolf.board 统一校验，sheriff.py 处理警选。首夜结果 sealed 在竞选结束前禁止投影。tests/test_boards.py 覆盖板型、保密、警徽和连锁。
+- 0.2.4 的 server.Talk.workers 按对局维护任务，running() 用于所有整房互斥判断。ledger.preflight 至 clubs.store 的请求预留禁止 await。账目随存档同事务更新，独立模型操作走 auxiliary。删除仅保留不含身份的费用数值，整房删除同时解除房间关联。tests/test_ledger.py 验证多房争用、取消与失败计费。

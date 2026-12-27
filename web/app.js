@@ -153,7 +153,6 @@ function play(){
  if(room.result)return host()&&games.includes(kind(room.mode))?bt('again',ic('reset')+'再来一局','btn outline'):''
  if(room.task&&!room.error)return bt('act',ic('hand')+'轮到你了','btn primary')
  if(!host())return '<span class="small">'+(data.running?'进行中':'等待房主')+'</span>'
- if(data.active&&data.active!==room.id)return bt(data.running_club&&data.running_club!==clubId?'club:'+data.running_club:'room:'+data.active,'查看运行中的房间','btn outline')
  if(data.running)return bt('pause',ic('pause')+'暂停','btn primary')
  return `<div class="row play">${bt(room.error?'step':'auto',ic('play',14)+(room.error?'重试本步':room.order==='manual'&&room.mode==='chat'?'下一位':room.calls?'继续':'开始'),'btn primary')}${tool('step','next','单步推进','outline')}</div>`
 }
@@ -271,6 +270,7 @@ function models(index=-1,clone=false){
  <div id="catalog" hidden><input class="field" type="search" name="filter" aria-label="搜索模型" placeholder="搜索模型名称，例如 gpt、claude、gemini">
  <div class="catalog-scroll" role="group" aria-label="接口返回的模型"></div><div class="small" id="selection" aria-live="polite"></div></div>
  <div class="pair">${input('模型 ID','model',editing?m.model:'','required maxlength="180" placeholder="从列表选取或手动输入"')}${input('席位中显示的名称','label',label,'required maxlength="48" '+(editing?'readonly':'placeholder="自动生成，可修改"'))}</div>
+ ${data.running_ids?tuneModel(m,editing):''}
  <details><summary>计费与请求选项</summary>
  <div class="pair" ${data.can_fx?'':'hidden'}>${select('单价币种','currency',opt('CNY','人民币 ¥',m.currency!=='USD')+opt('USD','美元 $',m.currency==='USD'))}${input('手动汇率 · 1 美元兑人民币','cny_per_usd',m.cny_per_usd??'','type="number" min="0.000001" max="1000000" step="any"')}</div>
  <div class="pair">${input('输入单价 / 百万 token','input_price',clone?'':m.input_price??'','type="number" min="0" step="any"')}${input('输出单价 / 百万 token','output_price',clone?'':m.output_price??'','type="number" min="0" step="any"')}</div>
@@ -462,6 +462,7 @@ async function restartDesktop(){
 async function dispatch(key){
  const [a,arg]=key.split(':'),i=Number(arg||0)
  switch(a){
+ case 'expenses':await showExpenses();break
  case 'support':await change('support',{side:room.myVote===i?-1:i});note('支持票仅表示偏好，不影响裁判评分');break
  case 'room':lobby=false;modal.close();roomId=arg;view='self';await sync(true);break
  case 'rooms':roomDirectory();break
@@ -540,10 +541,16 @@ async function dispatch(key){
 function modelPayload(form){
  const f=new FormData(form),price=k=>f.get(k)===''?null:+f.get(k)
  const model={label:f.get('label').trim(),protocol:f.get('protocol'),url:f.get('url'),model:f.get('model').trim(),stream:f.has('stream'),thinking:f.has('thinking'),...(data.can_fx?{currency:f.get('currency'),cny_per_usd:price('cny_per_usd')}:{}),input_price:price('input_price'),output_price:price('output_price')}
+ if(data.running_ids){
+  model.account=f.get('account')
+  model.backups=f.getAll('backup').filter(Boolean)
+  for(const k in modelTuning)model[k]=+f.get(k)
+ }
  return {model,source:f.get('source'),new:f.get('editing')==='no',extra:Array.from(form.chosen).slice(1),secret:f.get('secret'),clear:f.has('clear')}
 }
 async function saveModel(test){
  const form=$('#model'),payload=modelPayload(form)
+ if(!test&&payload.model.backups?.length&&!confirm('允许自动交接至 '+payload.model.backups.join(' → ')+'？备用服务将收到角色资料、获准的往绩和对局上下文，可能产生额外费用。'))return
  if(test)form.querySelector('.alert').textContent='正在测试 '+payload.model.model+'…'
  const result=await action(test?'test':'model',payload)
  if(test){form.querySelector('.alert').textContent=result.message;return}
@@ -552,6 +559,7 @@ async function saveModel(test){
 async function submitForm(form){
  const f=new FormData(form)
  switch(form.id){
+ case 'expenses':case 'limits':await showExpenses(form);break
  case 'login':token=f.get('token').trim();await connect();break
  case 'newClub':await openClub((await action('newClub',{name:f.get('name')})).club);break
  case 'character':await action('member',{...clubContext(),active:f.has('active'),seat:seatValue(f,'')});await sync();characterLibrary();break

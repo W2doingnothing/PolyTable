@@ -12,6 +12,7 @@ import engine
 import providers
 import portraits
 import werewolf
+import ledger
 from engine import check
 
 DATABASE = "polytable.sqlite"
@@ -47,6 +48,8 @@ def encode(obj):
 def store(db, key, obj):
     db.execute("INSERT INTO data VALUES (?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
                (key, encode(obj)))
+    if isinstance(obj,dict) and obj.get("id")==key and obj.get("records"):
+        ledger.save(db,obj,len(obj["records"]),obj["records"][-1])
 
 
 def club(name):
@@ -252,7 +255,7 @@ class Directory:
         key = command["club"]
         group = self.items[key]
         related = {k:r for k,r in matches.items() if r.get("club") == key}
-        check(active not in related and shared not in related, "请先暂停本房对局并关闭共享")
+        check(not related.keys() & set(active) and shared not in related, "请先暂停本房对局并关闭共享")
         if command["action"] == "previewClub":
             nonce = secrets.token_hex(16)
             self.deletion = (nonce, key, group["revision"], deepcopy(related), time.monotonic()+60)
@@ -266,6 +269,8 @@ class Directory:
             for mid, match in related.items():
                 cursor = self.db.execute("DELETE FROM data WHERE id=? AND body=?", (mid, encode(match)))
                 check(cursor.rowcount == 1, "对局已变更，请重新确认")
+                ledger.detach(self.db,mid)
+            ledger.forget_club(self.db,key)
             self.db.execute("DELETE FROM portraits WHERE club=?", (key,))
             cursor = self.db.execute("DELETE FROM clubs WHERE id=? AND body=?", (key, encode(group)))
             check(cursor.rowcount == 1, "房间已变更，请重新确认")

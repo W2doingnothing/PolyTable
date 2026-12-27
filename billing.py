@@ -1,6 +1,7 @@
 """Single-match metering. Freeze the price and manual exchange rate at dispatch."""
 from datetime import datetime, timezone
 import json
+from decimal import Decimal
 
 MILLION = 1_000_000
 
@@ -12,14 +13,14 @@ def price(model):
 
 def convert(amount, rate):
     if rate["currency"] == "CNY":
-        return amount, amount / rate["fx"] if rate["fx"] else None
-    return (amount * rate["fx"] if rate["fx"] else None), amount
+        return amount, float(Decimal(str(amount)) / Decimal(str(rate["fx"]))) if rate["fx"] else None
+    return (float(Decimal(str(amount)) * Decimal(str(rate["fx"]))) if rate["fx"] else None), amount
 
 
 def amount(rate, tokens):
     if rate["input"] is None or rate["output"] is None:
         return None
-    return (tokens[0]*rate["input"]+tokens[1]*rate["output"])/MILLION
+    return float((tokens[0]*Decimal(str(rate["input"]))+tokens[1]*Decimal(str(rate["output"])))/MILLION)
 
 
 def prepare(room, entry, model, messages):
@@ -61,7 +62,7 @@ def settle(room, entry, usage):
     if cny is None:
         room["unknown"]=True
     else:
-        room["cost"]+=cny
+        room["cost"]=float(Decimal(str(room["cost"]))+Decimal(str(cny)))
         entry["cost"]=cny
         entry.pop("reserve",None)
 
