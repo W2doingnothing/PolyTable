@@ -1,4 +1,4 @@
-# 围谈 · TableChorus 开发约定
+# 众弈 · PolyTable 开发约定
 
 先读本文件、README.md 和《多AI讨论组方案.md》。本仓库沿用 StashRat 的开发约定，集成分支按用户指定命名为 dev。只在当前工作区继续，不复制旧项目。Talk.html 是离线设计原型，不是运行入口。
 
@@ -15,7 +15,7 @@
 - 首选现有实现、原生能力和已有依赖，避免重复封装。先检查 web/、组件、工具、设计变量、包清单与锁文件。新增依赖先查官方文档与 LICENSE，不全局安装或顺带升级。新增公共能力及时维护此索引。
 - web/ui.js 的 ic、bt、av、scenery 与 web/style.css 变量供三视图复用，web/app.js 的 popup、panel、field 表单样式、modelPayload 和原生 dialog 负责互动。桌面 WebView2 与局域网浏览器复用原生 HTML、CSS 和 JS。运行时无 npm 依赖。
 - engine.py 管理规则和可见性。下发模型输入、网页、回放和导出先按席位过滤。providers.py 管理模型协议、列表和 Windows 凭据。server.py 管理 SQLite、调度、FastAPI 和局域网权限。main.py 负责桌面启动，desktop.py 负责按安装路径和用户数据目录限定的 Windows 重启信号。scripts/build-local-launcher.ps1 与 local-launcher.cs 生成只加载现有源码的本地 EXE（可选桌面快捷方式）；本地开发启动器不同于正式打包，勿提交生成的 EXE 或运行时。保持原 Talk 数据目录和凭据引用兼容。
-- 分项修改、定向验证，推送前对最终快照做全量 Windows 回归。使用临时数据、合成内容和回环接口，不调用付费模型。运行 python -m pip check、python -m unittest discover -s tests -v、node --check web/app.js、node tests/browser.cjs 和 python main.py --smoke（本地 EXE 改动还须用快捷方式指向的 TableChorus.exe --smoke 验证），Python 用本地 .venv。浏览器测试需要 Chrome 与 Playwright。交互改动验证触控、键盘、焦点、减少动效与窄屏。纯文档核对链接、版本与差异。build.ps1 仅在获准打包时执行。
+- 分项修改、定向验证，推送前对最终快照做全量 Windows 回归。使用临时数据、合成内容和回环接口，不调用付费模型。运行 python -m pip check、python -m unittest discover -s tests -v、node --check web/app.js、node tests/browser.cjs 和 python main.py --smoke（本地 EXE 改动还须用快捷方式指向的 PolyTable.exe --smoke 验证），Python 用本地 .venv。浏览器测试需要 Chrome 与 Playwright。交互改动验证触控、键盘、焦点、减少动效与窄屏。纯文档核对链接、版本与差异。build.ps1 仅在获准打包时执行。
 - 验证取消、撤权、掉线、恢复、重复提交、并发与失败处理。文件操作先预览，提交时重核身份与权限。数据库迁移仅在副本验证兼容、中断和回退。性能改动保留同机基线与样本量、P50/P95，不用放松权限、删测试来换速度。
 
 ## 提交与 CI
@@ -31,13 +31,19 @@
 
 - 仓库公开，默认开发分支 dev。main 启用管理员同样遵守的 PR、严格 Windows 检查、解决评论、禁强推和禁删除，个人维护时不强制他人批准。不得擅自撤下或绕过保护。.githooks/reference-transaction 拦截本机 main 引用改写，pre-commit 检查提交，pre-push 限制同名 dev 快进。稳定版获准后走受保护 PR 流程。
 - 原创内容采用 MITNC-1.0（LicenseRef-MITNC-1.0）。保留 LICENSE 的全部限制和声明。第三方许可另列 THIRD_PARTY_NOTICES.md，build.ps1 同时复制项目授权与声明。许可证变更须用户确认。
-- 源码入口 TableChorus.cmd，版本工具 version.py，后端模型测试 tests/test_models.py，前端 tests/browser.cjs。providers.PRESETS 提供连接预设，模型列表和选中状态由 web/app.js 维护。密钥只交由桌面端管理，跨地址或协议不能复用。禁止将实密钥、真实聊天或个人环境信息写入测试与截图。
+- 源码入口 PolyTable.cmd，版本工具 version.py，后端模型测试 tests/test_models.py，前端 tests/browser.cjs。providers.PRESETS 提供连接预设，模型列表和选中状态由 web/app.js 维护。密钥只交由桌面端管理，跨地址或协议不能复用。禁止将实密钥、真实聊天或个人环境信息写入测试与截图。
 
 ## 桌游维护
 
 - completion.py 解析响应，仅保留安全结束原因、状态、可见字符数和已报告用量。server.Talk.commit_turn 在副本执行 engine.accept，落盘成功才替换原状态。tests/test_recovery.py 覆盖短回复、异常、重试、取消和恢复。
-- characters.py 负责旧角色兼容和按角色派生私有战绩。web/characters.js 复用原生 dialog、头像与表单。角色 ID、每局身份和模型引用彼此独立。房间删除只走 previewDelete 和 deleteRoom，测试用 tests/test_rooms.py 隔离库。旧聊天与辩论仅保留兼容路径。
+- characters.py 负责旧角色兼容和按角色派生私有战绩。web/characters.js 复用原生 dialog、头像与表单。角色 ID、每局身份和模型引用彼此独立。单局删除只走 previewDelete 和 deleteRoom，测试用 tests/test_rooms.py 隔离库。旧聊天与辩论仅保留兼容路径。
 - clash.py 实现三军争衡，动作与真人共用 task / accept。tests/test_clash.py 验证手牌、战斗、恢复和结算。新增 JS 也要做 node --check。当前阶段的风险、验收和待办见 DEVELOPMENT.md。
+
+## 众弈 0.2 实现索引
+
+- 远端 W2doingnothing/PolyTable。版本 0.2.0 起使用 Talk 目录下的 polytable.sqlite。clubs.py 管理房间、房内角色、对局事务、图标设置与一次性模型导入。talk.sqlite 只允许在用户预览和确认时读模型。禁止释放旧库引用的凭据。保留旧重启信号命名以兼容本地启动器。
+- 整房删除走 previewClub / deleteClub，校验房间和所有关联对局快照，事务同时写审计。禁止把对局 ID 当房间 ID。tests/test_polytable.py 覆盖身份、交接、迁移、删除、规则、恢复与权限。
+- journal.py 提供阶段和事件，werewolf.py 管理狼人杀配牌、合法操作和结算。角色卡由 web/characters.js 管理。web/club.js 与 web/club.css 复用既有按钮、弹窗与图标，提供房间导航和暗色大厅。web/logo-A.svg 到 logo-F.svg 是六枚原图，A 合桌为默认。scripts/render-icons.cjs 复用 Playwright 和 Chrome 生成本地 ICO，scripts/shortcut.ps1 只同步本安装的快捷方式。无需新增运行依赖。
 
 ## 0.2 设计评审
 
