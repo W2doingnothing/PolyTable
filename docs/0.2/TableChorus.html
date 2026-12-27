@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>围谈 · TableChorus 0.2 交互原型</title>
+<style>
+*{box-sizing:border-box}
+:root{--head:68px;--pad:clamp(18px,3.1vw,62px);--gap:16px;--round:16px;--danger:#e46f61;--body:14px}
+body{--ink:#f4f3fc;--sub:#afb1c3;--paper:#1b1c2b;--soft:#26283c;--bg:#11121d;--line:#ffffff19;--accent:#ffd199;--on:#261a25;--good:#6fdfbe;--tint:#ffd19918;color-scheme:dark;margin:0;background:var(--bg);color:var(--ink);font:var(--body)/1.6 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+body[data-v=B]{--ink:#182a36;--sub:#516579;--paper:white;--bg:#f2f6fa;--soft:#f1f5f9;--line:#dde4ed;--accent:#225ed2;--tint:#e9f0ff;--on:white;--good:#007866;--round:10px;color-scheme:light}
+body[data-v=C]{--bg:#090f24;--paper:#131d38;--soft:#263152;--accent:#ffd9b1;--line:#ffffff24;--sub:#c0c8e1}
+body[data-v=D]{--bg:#f4efe5;--paper:#fffcf6;--ink:#352d29;--sub:#74665b;--line:#dfd5c8;--soft:#f1ebdf;--tint:#f4e2d7;--accent:#a03f29;--on:white;--good:#296354;--round:12px;color-scheme:light}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,2.1vw,38px);line-height:1.32;letter-spacing:-.03em}h2{font-size:19px}h3{font-size:15px}small,.small{font-size:12px;color:var(--sub)}b,strong{font-weight:650}
+button,input,textarea,select{font:inherit;color:inherit;max-width:100%}button{background:none;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:7px 12px;border-radius:9px;transition:background .18s,transform .18s,box-shadow .18s;text-align:inherit}
+button:hover{background:var(--soft);transform:translateY(-1px)}button:active{transform:scale(.98)}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+svg{display:block;flex-shrink:0}button svg{pointer-events:none}.row,.spread,.brand,.tabs,.inline{display:flex;align-items:center;gap:12px}.spread{justify-content:space-between}.wrap{flex-wrap:wrap}.col{display:flex;flex-direction:column;gap:var(--gap);min-width:0}.fill{flex:1;min-width:0}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;min-width:0}.row>*{min-width:0}.muted{color:var(--sub)}.accent{color:var(--accent)}.green{color:var(--good)}.bold{font-weight:650}.mono,.kicker{font-family:Consolas,monospace;letter-spacing:.08em}.kicker{font-size:12px;color:var(--sub);font-weight:600;letter-spacing:.14em}
+.btn{border:1px solid var(--line);font-weight:550;white-space:nowrap}.primary{background:var(--accent);color:var(--on);font-weight:700;padding-inline:17px}.primary:hover{background:var(--accent);box-shadow:0 5px 18px var(--tint);filter:brightness(1.05)}.plain{padding:5px;color:var(--sub)}.icon{width:38px;flex:none;padding:0}.pill,.tag{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:6px;font-size:12px;line-height:1.4;font-weight:600;background:var(--tint);color:var(--accent)}.tag{background:var(--soft);color:var(--sub);font-weight:500}.dot{display:inline-block;background:currentColor;width:7px;height:7px;border-radius:50%}.face{width:var(--size);height:var(--size);border-radius:50%;overflow:hidden;display:inline-flex;flex:none;position:relative}.face svg{width:100%;height:100%}
+.top{height:var(--head);display:grid;grid-template-columns:1fr auto 1fr;gap:16px;align-items:center;padding:0 var(--pad);border-bottom:1px solid var(--line);background:var(--bg);position:relative;z-index:2}
+.brand{font-size:20px;font-weight:750;gap:9px;white-space:nowrap}.brand small{font-size:12px;letter-spacing:.03em;font-weight:500}.tabs{gap:3px;background:var(--paper);border:1px solid var(--line);padding:4px;border-radius:13px}.tabs button{color:var(--sub);min-height:34px;font-weight:600;font-size:13px;padding:6px 14px}.tabs b{font:600 12px Consolas,monospace;opacity:.73}.tabs [aria-pressed=true]{background:var(--accent);color:var(--on)}.tools{justify-content:flex-end;gap:6px}.tools .small{margin-right:7px}.section{max-width:1780px;margin:auto;padding:24px var(--pad) 32px}.panel{border:1px solid var(--line);border-radius:var(--round);background:var(--paper);min-width:0;padding:21px}.rule{border-top:1px solid var(--line)}.wide{width:100%}.title{margin-bottom:21px}.title h1{margin-top:4px}.meta{font-size:13px;color:var(--sub)}.stack{display:grid;gap:12px}.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}.user{display:flex;align-items:center;gap:10px;min-width:0}.user .cut{max-width:170px}.user b{font-size:15px}.meter{height:6px;overflow:hidden;border-radius:99px;background:var(--soft);margin:7px 0}.meter i{display:block;height:100%;border-radius:inherit;background:var(--accent)}.pop{animation:arrive .35s ease both}@keyframes arrive{from{opacity:0;transform:translateY(7px)}}
+.club{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,28%);gap:22px}.art{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.cover{position:relative;isolation:isolate;overflow:hidden;border-radius:22px;min-height:clamp(285px,36vh,420px);display:flex;align-items:center;background:#26233d;box-shadow:inset 0 0 0 1px var(--line)}.cover .art{z-index:-2}.cover:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#18192f 0%,#1b1c34de 20%,#241f4100 72%);z-index:-1}
+.coverCopy{padding:clamp(22px,3vw,48px);display:grid;justify-items:start;gap:15px;color:#fff}.coverCopy h2{font:bold clamp(36px,4.1vw,76px)/1.2 "STSong","SimSun",serif;letter-spacing:.08em}.coverCopy .btn{background:#15162b70;border-color:#fff4}.coverCopy .row{margin-top:9px}.coverCopy .pill{background:#1819329c;color:#ffdaaa;border:1px solid #ffdcaa51}.coverCopy p{color:#e7e4f8}.cover button{min-height:44px}
+.lineup{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.slot{padding:15px 4px;position:relative;flex-direction:column;gap:7px;background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden}.slot .face{margin:8px auto 3px;max-width:73%;height:auto;aspect-ratio:1}.slot small{max-width:90%}.slot .mono{position:absolute;top:6px;left:9px;font-size:11px;color:var(--sub)}.slot b{font-size:16px;max-width:94%}.slot.live{border-color:var(--accent);background:linear-gradient(var(--tint),var(--paper))}.slot.live .mono{color:var(--accent)}.club .col{gap:19px}.lobby{display:flex;flex-direction:column;gap:18px}.log{display:flex;flex-direction:column;gap:16px;overflow:auto;min-height:0;max-height:360px;flex:1}.post{display:flex;align-items:flex-start;gap:11px}.post p{font-size:14px;line-height:1.75;overflow-wrap:anywhere;margin:3px 0;color:var(--ink)}.post small{font-size:11px}.compose{display:flex;background:var(--soft);border-radius:12px;align-items:center;padding:6px;gap:4px}.compose input{border:0;background:none;flex:1;min-width:0;padding:5px 8px}.compose button{width:38px;padding:0}.roomcard{background:var(--paper);border:1px solid var(--line);justify-content:flex-start;padding:14px;min-width:0;gap:12px}.tile{display:grid;place-items:center;width:44px;height:44px;flex:none;background:var(--soft);border-radius:12px;color:var(--accent)}.roomcard .cut{font-weight:650}.club .pair{gap:10px}
+.work{display:grid;grid-template-columns:210px minmax(0,1fr);min-height:calc(100dvh - var(--head))}.rail{padding:23px 15px;border-right:1px solid var(--line);background:var(--paper);gap:7px}.rail button{justify-content:flex-start;padding:11px 14px}.rail .kicker{margin:14px 12px 5px}.current{color:var(--accent);background:var(--tint)}.workarea{padding:25px;min-width:0;max-width:1600px;width:100%;margin:auto;margin-top:0}.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}.facts button{align-items:stretch;flex-direction:column;gap:6px;justify-content:start;text-align:left;padding:16px 18px}.facts strong{font-size:24px}.workgrid{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(270px,1fr);gap:16px}.gridrow{display:grid;grid-template-columns:1.35fr 1fr .7fr 44px;align-items:center;gap:9px;padding:9px 0;border-bottom:1px solid var(--line)}.gridrow:last-child{border:0}.gridrow.head{color:var(--sub);font-size:12px}.gridrow .plain{justify-content:start;color:var(--ink);min-width:0}.gridrow .pill{justify-self:start}.timeline{position:relative;padding-left:20px;border-left:1px solid var(--line);margin-left:6px}.timeline:before{content:'';position:absolute;left:-5px;top:8px;width:9px;height:9px;background:var(--accent);border-radius:50%}.timeline p{margin:4px 0;overflow-wrap:anywhere}
+.stage{position:relative;isolation:isolate;min-height:calc(100dvh - var(--head));overflow:hidden;display:grid;grid-template-rows:auto 1fr auto auto;gap:16px;padding:24px var(--pad) 28px}.stage .art{z-index:-2}.stage:before{content:'';position:absolute;inset:0;background:linear-gradient(#090f24ab,transparent 33%,#060d2559 62%,#080e25 95%);z-index:-1}.stage .btn,.glass{background:#10162caa;border:1px solid #fff3;backdrop-filter:blur(14px)}.stage .kicker{color:#f6d1b3}.speech{align-self:center;justify-self:center;text-align:center;padding:22px 20px;max-width:800px;text-shadow:0 2px 12px #080e25;display:grid;justify-items:center;gap:14px}.speech h2{font:600 clamp(22px,2.2vw,35px)/1.6 "Microsoft YaHei UI",sans-serif;text-wrap:balance}.speech .face{box-shadow:0 0 0 5px #182044,0 0 0 7px var(--accent),0 0 55px #ffc6ac70}.speech b{font-size:17px}.cast{display:flex;justify-content:center;gap:10px}.cast button{flex:1;max-width:164px;min-width:0;justify-content:flex-start;padding:11px}.cast button.live{background:#493949b8;border-color:var(--accent)}.playbar{justify-content:center;margin:auto;background:#0b1228a6;padding:7px 13px;border-radius:50px}.playbar .icon{border-radius:50%}.clean .top,.clean .stage>.stageHead,.clean .cast,.clean .playbar{display:none}.clean .stage{min-height:100dvh;grid-template-rows:1fr}.restore{position:absolute;right:22px;top:18px;opacity:.55}
+body[data-v=D] h1,body[data-v=D] h2,.whoName{font-family:"STSong","SimSun",serif;font-weight:bold}.archive{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(340px,1fr);gap:24px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-content:start}.portrait{background:var(--paper);border:1px solid var(--line);padding:6px;flex-direction:column;border-radius:14px;gap:0;overflow:hidden}.portrait[aria-pressed=true]{box-shadow:0 0 0 2px var(--accent)}.portrait:hover{background:var(--paper);transform:translateY(-3px)}.portrait .picture{width:100%;aspect-ratio:1.25;display:grid;place-items:end center;border-radius:9px;overflow:hidden;position:relative;background:var(--tone)}.picture:before,.picture:after{content:'';width:82%;aspect-ratio:1;border-radius:50%;border:1px solid #ffffff82;position:absolute;left:9%;top:9%}.picture:after{width:68%;left:16%;top:18%}.portrait .face{width:73%;height:auto;aspect-ratio:1;background:transparent!important;border-radius:0;z-index:1}.picture .mono{position:absolute;left:8px;top:4px;color:white}.portrait .whoName{font-size:21px;margin-top:10px}.portrait small{margin-bottom:10px}.bio{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:24px}.bio h2{font-size:32px}.bio blockquote{margin:0;border-left:3px solid var(--accent);padding:8px 14px;color:var(--sub);background:var(--soft);font-size:15px}.bio .tabs{background:transparent;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:0;gap:18px}.bio .tabs button{border-radius:0;padding:10px 0;color:var(--sub)}.bio .tabs [aria-pressed=true]{background:transparent;color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+dialog{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:20px;padding:0;width:min(530px,94vw);max-height:90dvh;box-shadow:0 24px 90px #04081d4a}dialog::backdrop{background:#06091e80;backdrop-filter:blur(6px)}.dhead{padding:14px 21px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--paper);z-index:4}.dbody{padding:20px;overflow-wrap:anywhere}dialog button{min-height:40px}label{display:grid;gap:6px;color:var(--sub);font-size:13px;font-weight:550}input,select,textarea{min-width:0;background:var(--soft);border:1px solid var(--line);padding:10px 11px;border-radius:9px;color:var(--ink);font-weight:400;font-size:14px}textarea{resize:vertical}input[type=checkbox],input[type=radio]{width:17px;height:17px;accent-color:var(--accent);flex:none}.option{display:flex;align-items:center;gap:7px;background:var(--soft);padding:10px;border-radius:9px;color:var(--ink);min-width:0}.option:has(:checked){outline:1px solid var(--accent)}.box{background:var(--soft);border-radius:var(--round);padding:14px}.alert{color:var(--danger)}.alert:empty{display:none}.bars{display:grid;grid-template-columns:65px 1fr 27px;gap:12px;align-items:center}.bars .meter{height:8px}.bars+.bars{margin-top:9px}#toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,10px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:11px 19px;border-radius:14px;z-index:10;max-width:90vw;transition:.15s}#toast.on{transform:translate(-50%,0);opacity:1}.compact{display:none}
+@media(max-width:1190px){.brand small,.tools .small{display:none}.top{padding-inline:20px}.club{grid-template-columns:minmax(0,1fr) 292px;gap:15px}.section{padding-inline:21px}.slot .face{width:58px}.work{grid-template-columns:165px 1fr}.workarea{padding:18px}.workgrid{grid-template-columns:minmax(0,1fr) 270px}.panel{padding:15px}.tabs button{padding-inline:10px}.cast .face{width:35px;height:35px}.archive{gap:16px}.cards{gap:10px}.title .row{gap:7px}}
+@media(max-width:980px){.top{grid-template-columns:auto 1fr auto;gap:8px}.top .tabs{justify-self:center}.tabs button{padding-inline:9px}.brand{font-size:17px}.club,.archive{grid-template-columns:1fr}.log{max-height:280px;flex:auto}.work{display:block}.rail{flex-direction:row;flex-wrap:wrap;border:0;padding:10px 20px;border-bottom:1px solid var(--line)}.rail .kicker,.rail .rule{display:none}.rail button{padding:5px 8px}.workgrid{grid-template-columns:minmax(0,1fr) 260px}.facts button{padding:13px}.cast{gap:6px}.cast button{flex-direction:column;gap:3px}.cast .user{flex-direction:column}.cards{grid-template-columns:repeat(6,minmax(0,1fr))}.portrait .picture{aspect-ratio:1}.portrait .whoName{font-size:17px}.picture .mono{font-size:10px}.facts strong{font-size:20px}}
+@media(max-width:805px){:root{--head:110px;--gap:13px}.top{height:var(--head);grid-template-columns:1fr auto;grid-template-rows:52px auto;align-content:start;padding:0 15px;gap:0}.brand small,.tools .small{display:inline}.top .tabs{grid-row:2;grid-column:1/-1;width:100%;max-width:600px}.top .tabs button{flex:1;min-height:36px}.workgrid{grid-template-columns:1fr}.title{flex-wrap:wrap;gap:14px;margin-bottom:15px}.section,.workarea{padding:18px 15px}.rail{padding:8px}.lineup{gap:6px}.slot b{font-size:14px}.slot small{font-size:11px}.stageHead .row{gap:7px}.speech h2{font-size:22px}.stage{padding:15px;gap:10px}.top .tabs b{display:none}.cast button{padding:8px}.speech{padding:24px 8px}.stageHead{flex-wrap:wrap}.cards{grid-template-columns:repeat(3,minmax(0,1fr))}.portrait .picture{aspect-ratio:1.25}.portrait .whoName{font-size:18px;margin-top:5px}.bio{padding:17px}}
+@media(max-width:610px){.club .col{gap:14px}.title .row{flex-wrap:wrap}.title .btn,.title .primary{padding:8px 11px}.cover{min-height:245px}.coverCopy{padding:18px;gap:13px}.coverCopy .row{gap:8px}.coverCopy h2{font-size:35px}.coverCopy p{font-size:13px}.lineup,.cast{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.slot{gap:3px;padding:9px 5px}.slot .face{width:52px}.cast .user{gap:3px}.cast button{max-width:none;min-height:60px}.cast small{display:none}.cast .user b{font-size:13px}.stage .playbar{width:100%;justify-content:space-evenly;gap:2px;padding:6px}.stage .playbar button{min-height:40px;padding:7px 10px}.speech .face{width:70px;height:70px}.speech{padding:12px 0;gap:9px}.speech h2{font-size:19px}.facts{grid-template-columns:1fr 1fr;gap:9px}.facts button{padding:12px;gap:0}.gridrow{grid-template-columns:1.25fr .8fr 40px;gap:6px}.gridrow.head>:nth-child(3){display:none}.gridrow:not(.head){row-gap:2px}.gridrow:not(.head)>:first-child,.gridrow:not(.head)>:last-child{grid-row:1/3}.gridrow:not(.head)>:last-child{grid-column:3}.gridrow:not(.head)>:nth-child(3){grid-column:2;grid-row:2}.rail button{font-size:13px;gap:5px;flex:auto}.pair{gap:10px}.roomcard{padding:10px}.roomcard .tile{display:none}.brand small{display:none}.tools{gap:2px}.top .tabs button{font-size:13px;white-space:nowrap;padding:5px 2px}.btn,.primary{font-size:13px}.dbody{padding:16px}.portrait{padding:4px}.portrait small{font-size:11px;margin-bottom:5px}.cards{gap:7px}.bio .tabs{gap:14px}.title h1{font-size:24px}.panel{padding:14px}.section{padding:14px}.tools .small{font-size:11px}.row{gap:9px}.cover .art{width:130%;left:-22%}.stageHead h1{font-size:21px}.cast .user .cut{max-width:84px}}
+@media(max-width:380px){.tools .small{display:none}.top .tabs button{font-size:12px}.option{flex-wrap:wrap}.pair{gap:7px}.top,.section,.stage,.workarea{padding-inline:10px}.bio{padding:12px}.dialogpair{grid-template-columns:1fr}.cast .user .cut{max-width:73px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head>
+<body data-v="A"><div id="app"></div><dialog id="modal" aria-labelledby="modalTitle"></dialog><div id="toast" role="status"></div>
+<script>
+// Inline snapshot of the app's icon paths, button and avatar helpers for file:// use.
+'use strict'
+const $=s=>document.querySelector(s), app=$('#app'),modal=$('#modal')
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const paths={
+chat:'M21 11a8.8 8.8 0 0 1-9 9 10 10 0 0 1-4-.8L3 21l1.5-5a9 9 0 1 1 16.5-5ZM8 9h8M8 13h5',
+cols:'M3 4h18v16H3zM12 4v16M6 8h3m6 0h3M6 12h3m6 0h3',
+orbit:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM5 12q7-8 14 0-7 8-14 0ZM12 9v6',
+info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v6m0-10v.2',
+reset:'M3 11a9 9 0 1 1 2 7M3 4v7h7',
+full:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5',
+plus:'M12 4v16M4 12h16',search:'M17.5 10.3a7.2 7.2 0 1 1-14.4 0 7.2 7.2 0 0 1 14.4 0Zm-2 5.2L21 21',
+swords:'M3 3l4 1 12 12-3 3L4 7zM14 20l6-6m-2 4 3 3M3 21l3-3m-2-4 6 6m-5-4 4-4m5-5 3-3 4-1-1 4-3 3',
+moon:'M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14ZM18 3v5m-2.5-2.5h5',
+clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2',
+settings:'M3 7h5m4 0h9M3 17h10m4 0h4M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm5 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+people:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12.5 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM16 4a4 4 0 0 1 0 7m2 4q4 1 4 6',
+reply:'M10 5 3 11l7 6v-4q8-1 11 6 0-10-11-10z',
+at:'M16 8v6c0 4 6 2 6-2a10 10 0 1 0-4 8M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z',
+send:'m3 3 18 9-18 9 3-9zM6 12h14',spark:'m10 3 2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4zM19 2v5m-2.5-2.5h5',
+play:'M6 4v16l13-8z',pause:'M8 5v14m8-14v14',next:'M5 5v14l10-7zM19 5v14',prev:'M19 5v14L9 12zM5 5v14',x:'M6 6l12 12M6 18 18 6',down:'m6 9 6 6 6-6',check:'m4 12 5 5L20 6',
+hand:'m2 10 4 0v10H2zm4 1 5-6q1-5 3-2 1 2-1 6h6q3 0 2 4l-2 6q-.5 2-3 2H9l-3-2',
+list:'M4 6h16M4 12h16M4 18h16',eye:'M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+note:'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h3',copy:'M9 9h12v12H9zM5 15H3V3h12v2',
+arrow:'M4 12h16m-6-6 6 6-6 6',back:'M20 12H4m6-6-6 6 6 6',pin:'m9 3 10 0-1 7 3 4H6l4-4zM13 14l-2 7'
+}
+const ic=(n,s=17)=>'<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="'+(n==='pause'?3:1.75)+'" fill="'+(['next','prev','play'].includes(n)?'currentColor':'none')+'"><path d="'+paths[n]+'"/></svg>'
+const bt=(a,content,c='btn',title='',extra='')=>'<button type="button" data-act="'+a+'" class="'+c+'" '+(title?'aria-label="'+title+'" title="'+title+'"':'')+' '+extra+'>'+content+'</button>'
+const tool=(a,i,t,c='')=>bt(a,ic(i,18),'icon '+c,t)
+
+const members=[
+['阿橘','GPT','独立开发者','#fbe2b2','#14705d','#e1f6ef','重视现金流，习惯从维护成本算起。'],
+['墨墨','Claude','产品经理','#dbe9ff','#ad5329','#fff0e6','喜欢追问用户为什么会留下。'],
+['小北','DeepSeek','数据分析师','#cceee7','#295bc9','#e6efff','先列假设，再用数字挑战直觉。'],
+['团子','Gemini','体验设计师','#f9dace','#955726','#fff1d3','关心付费体验和用户的选择权。'],
+['栗子','Qwen','观察员','#e8edc4','#446049','#e8efd2','会从投票次序寻找线索。'],
+['小满','Kimi','推理爱好者','#c4e6f8','#37658e','#e0f3ff','会记下每个矛盾的细节。']]
+const animal=[
+'<path fill="#ff9d3e" d="M11 40Q6 24 11 10Q16 7 30 20Q39 17 49 21Q61 9 68 11Q73 22 68 40L74 51Q65 70 41 71Q16 69 5 51Z"/><path fill="#ffede0" stroke="none" d="M8 51Q24 48 40 58Q52 48 71 51Q53 81 17 61Z"/><path d="M14 26l1-9 7 6m37 0 6-6v10" fill="#f1775a" stroke-width="1.6"/><path fill="#da6627" stroke="none" d="m31 20 3 12 3-13m4 0 3 11 3-10"/>',
+'<path fill="#30384d" d="M12 37Q8 21 16 10l17 12h15L65 9q6 9 3 30Q80 69 40 72Q1 68 12 37Z"/><path fill="#ff9b8c" stroke="none" d="m17 28 1-11 8 8m29 1 8-9 1 12"/><path fill="#fff6e5" stroke="none" d="M15 49Q15 36 25 36t15 5Q57 27 64 46Q70 68 40 69Q12 67 15 49Z"/><path d="m34 28 6-5 5 5" fill="none" stroke="#8691a9"/>',
+'<circle cx="17" cy="25" r="12" fill="#995e33"/><circle cx="63" cy="25" r="12" fill="#995e33"/><rect x="10" y="16" width="60" height="55" rx="26" fill="#c7864b"/><ellipse cx="40" cy="56" rx="15" ry="12" fill="#ffdfac" stroke="none"/><g fill="#fff6" stroke-width="3"><circle cx="25" cy="43" r="11"/><circle cx="55" cy="43" r="11"/><path d="M36 43q4-4 8 0"/></g>',
+'<path fill="#fffdf5" d="M18 33Q3 5 15 4q9-2 17 20h13Q55-2 65 5q9 8-4 28Q88 69 40 71Q-5 69 18 33Z"/><path d="m17 12 7 14m36-14-7 14" stroke="#fbb7b1" stroke-width="6"/><path d="M34 23Q30 12 41 14l5 4q6-9 10-2l-1 9q-6 6-11-1-7 4-10-1Z" fill="#fc8069" stroke-width="2"/>',
+'<circle cx="16" cy="22" r="12" fill="#333"/><circle cx="62" cy="22" r="12" fill="#333"/><ellipse cx="39" cy="43" rx="32" ry="27" fill="white"/><ellipse cx="24" cy="43" rx="10" ry="12" fill="#97979c"/><ellipse cx="54" cy="43" rx="10" ry="12" fill="#97979c"/>',
+'<path d="M10 50Q8 14 40 13Q70 12 71 50Q70 72 40 72T10 50Z" fill="#41699c"/><path d="M14 48Q15 27 40 36Q67 25 66 50Q63 71 40 70T14 48Z" stroke="none" fill="white"/>']
+function av(i,size=40){
+ if(i<0)return '<span class="face me" style="--size:'+size+'px">我</span>'
+ return '<span class="face" style="--size:'+size+'px;background:'+members[i][3]+'"><svg viewBox="0 0 80 80" aria-hidden="true"><g stroke="#282831" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"><path d="M15 85Q20 54 40 60Q61 55 67 85" fill="'+['#3462ba','#f49a50','#267c73','#f67564','#222','#eab857'][i]+'"/>'+animal[i]+'<g fill="#242433" stroke="none"><ellipse cx="26" cy="43" rx="3" ry="4.2"/><ellipse cx="54" cy="43" rx="3" ry="4.2"/><path d="M35 49q5-3 10 0-4 8-10 0Z"/><g fill="#ff8d80" opacity=".7"><ellipse cx="19" cy="53" rx="5" ry="2.6"/><ellipse cx="61" cy="53" rx="5" ry="2.6"/></g></g><path d="M40 52q-3 7-8 3m8-3q3 7 8 3" stroke-width="2" fill="none"/></g></svg></span>'
+}
+const logo='<svg width="33" height="33" viewBox="0 0 36 36" fill="var(--accent)"><path d="M3 5a3 3 0 0 1 3-3h16a6 6 0 0 1 6 6v7a6 6 0 0 1-6 6h-9l-8 6v-7q-3-1-3-6V7z"/><path d="M12 25h10q10 0 10-10v-4q3 2 3 6v7q0 5-4 6v5l-7-5h-8q-4 0-4-5"/><path d="M9 10h12m-12 5h7" stroke="var(--on)" stroke-width="2.4" stroke-linecap="round"/></svg>'
+const views={A:'桌游俱乐部',B:'管理工作台',C:'沉浸观战',D:'角色中心'}
+const palettes=['#d88f55','#6588a1','#9487aa','#ce8179','#659986','#6878a2']
+const models=['GPT','豆包','DeepSeek','Gemini','Kimi','Qwen']
+const games=['狼人杀','三军争衡']
+const activity=['静默','手动互动','自由交流','自主活动','连续对战']
+const visibility=['对角色隐藏','只知道自己','全员公开']
+const personalities=['善推演，精谋略。习惯先对照投票，再判断发言。','反应快，善于从一句玩笑里听出试探。','习惯把猜测和事实分开。','喜欢主动抛出问题，试探对方立场。','谨慎，愿意听完所有人的发言。','喜欢站在对手的角度思考。']
+const intros=['先看局势，再落一子。','都别急，咱们把话说清。','给我一点时间，看看票型。','今天，换我先说。','耳听为虚。','让我们换个角度看。']
+const sampleNames=[['天枢','豆姐','小北','星河','栗子','小满'],['松子','初一','山雀','云桥','十七','知秋'],['小鹿','晴天','南风','霜降','白夜','长夏']]
+const defaults=(r,i)=>({id:'R'+(r+1)+' · '+String(i+1).padStart(2,'0'),name:sampleNames[r][i],model:models[(i+r)%6],avatar:(i+r)%6,intro:intros[i],bio:personalities[i],locked:false,active:true,history:[],sessions:[18,16,12,11,9,8][i]-r*2})
+function makeRoom(name,i){
+ const people=sampleNames[i].map((_,j)=>defaults(i,j))
+ return {name,people,seats:[0,1,2,3,4,5],game:0,round:[18,7,3][i],turn:1,chat:[{id:1,text:'上一局居然是你先投的我，这一局我要听你解释。'},{id:0,text:'留意一下第三轮的票型，复盘时我给你看。'},{id:3,text:'我已经准备好了。这次我想试试先发言。'}],gm:['白泽','云台','风铃'][i],host:'程序主持',visibility:1,disclose:false,mode:0,format:'自由对战',cycles:3,cap:30,roster:'固定阵容',cost:[7.56,2.88,1.08][i],overlay:{},once:{},actions:{},paused:false,view:'导演',records:[],logs:[],invite:'观众',closed:false}
+}
+const rooms=['月下俱乐部','周末茶会','第七放映室'].map(makeRoom)
+let rid=0,R=rooms[0],v=Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'A',selected=0,detail=0,playing=false,clean=false,clock,msgTimer,currency='CNY',rate=7.20,daily=100,capMatch=12,calls=80
+const money=n=>(currency==='CNY'?'¥ ':'$ ')+(currency==='CNY'?n:n/rate).toFixed(2)
+const person=i=>R.people[i]
+const binding=i=>R.once[i]||R.overlay[i]||person(i).model
+const speaker=()=>R.seats[R.turn%R.seats.length]
+const pos=i=>R.seats.indexOf(i)+1
+const canManage=()=>R.view==='导演'
+const face=(i,n=40)=>av(person(i).avatar,n)
+const text=(i)=>esc(person(i).name)
+const label=i=>canManage()||R.visibility===2?esc(binding(i)):'AI 玩家'
+const user=(i,n=39,sub=label(i))=>`<span class="user">${face(i,n)}<span class="fill"><b class="cut">${text(i)}</b><small class="cut">${sub}</small></span></span>`
+const btn=(a,t,icon='',c='btn')=>bt(a,(icon?ic(icon):'')+t,c)
+const primary=(a,t,icon='')=>btn(a,t,icon,'primary')
+const title=(h,over,actions)=>`<div class="spread title"><div><div class="kicker">${over}</div><h1>${h}</h1></div><div class="row">${actions}</div></div>`
+const pill=t=>'<span class="pill">'+t+'</span>'
+const meta=t=>'<div class="meta">'+t+'</div>'
+const roomBtn=()=>btn('rooms',R.name,'down')
+const stageName=()=>R.closed?'本局复盘':R.paused?'交接待处理':R.game?'第 3 轮 · 行动':'第 2 天 · 白天讨论'
+const current=()=>`第 ${R.round} 局 · ${games[R.game]}`
+function art(wide=false,flags=false){
+ let seed=921,r=()=>((seed=seed*16807%2147483647)/2147483647)
+ const x=wide?526:749,y=wide?214:144,rad=wide?140:107
+ let svg=`<svg class="art" aria-hidden="true" viewBox="0 0 1000 ${wide?640:380}" preserveAspectRatio="xMidYMid slice">
+ <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#121933"/><stop offset=".40" stop-color="#605484"/><stop offset=".72" stop-color="#d58a89"/><stop offset="1" stop-color="#f9b28b"/></linearGradient>
+ <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff2c6"/><stop offset="1" stop-color="#ffad88"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#fbb381" stop-opacity=".6"/><stop offset="1" stop-color="#eda0a0" stop-opacity="0"/></radialGradient></defs>
+ <path fill="url(#sky)" d="M0 0H1000V680H0Z"/><circle cx="${x}" cy="${y}" r="${rad*2.6}" fill="url(#glow)"/>`
+ for(let i=0;i<135;i++)svg+=`<circle cx="${r()*1000}" cy="${r()*y*1.45}" r="${.4+r()}" opacity="${.3+r()*.6}" fill="#ffecce"/>`
+ svg+=`<circle cx="${x}" cy="${y}" r="${rad}" fill="url(#sun)"/>`
+ for(let i=0;i<2;i++)svg+=`<circle cx="${x}" cy="${y}" r="${rad+12+i*17}" fill="none" stroke="#ffe3b7" stroke-opacity=".32"/>`
+ for(let i=0;i<20;i++)svg+=`<path d="M${r()*1000} ${y*.68+r()*rad*1.35} q45 -9 96 -2l48 4z" fill="#ffdfcb" opacity="${.08+r()*.18}"/>`
+ for(let k=0;k<4;k++){
+  const base=wide?285+k*75:187+k*44
+  const height=u=>base+27*Math.sin(u/89+k*2.8)+13*Math.sin(u/42+k)+Math.abs(Math.sin(u/12))*9
+  let d='M-20 700'
+  for(let t=-20;t<=1020;t+=7)d+=' L'+t+' '+(height(t)-r()*8)
+  svg+=`<g fill="${['#63517a','#413c69','#292948','#13172f'][k]}"><path d="${d} L1020 700Z"/>`
+  if(k>0)for(let t=0;t<1015;t+=6+r()*11){
+   let h=6+r()*k*10+Math.pow(Math.abs(t-650)/620,3)*k*26
+   svg+=`<path transform="translate(${t},${height(t)+9}) scale(${h/65})" d="M0 -76 L-10 -47 -5 -49 -15 -29 -9 -32 -21 -8 -2 -11 -2 7 2 7 2 -11 21 -8 9 -32 15 -29 5 -49 10 -47Z"/>`
+  }
+  svg+='</g>'
+ }
+ if(!wide&&!flags)svg+=`<g fill="#171931"><path d="M489 382L542 353 596 344 643 301 697 291 717 278 769 277 832 308 867 343 1000 380Z"/>
+ <path d="M722 281L711 272 716 255 706 232 697 203 699 179 720 153 736 139 745 108 755 119 764 106 772 130 780 132 804 111 810 112 814 120 800 140 780 157 786 184 780 178 789 205 777 198 773 220 783 250 790 270 802 275 805 282 778 282 769 268 755 230 743 244 734 266 744 275 741 282Z"/>
+ <path d="M715 166Q682 193 677 232Q674 256 643 266Q690 268 703 240L725 209Z"/><path fill="#73527a" d="M698 192L727 166 716 181 728 176 702 216Z"/><path fill="#ffe9ad" d="M765 133l7 -3 -4 5Z"/></g>`
+ if(flags)for(const [a,b,h] of [[672,144,.72],[825,164,.62],[749,83,1]])svg+='<g transform="translate('+a+' '+b+') scale('+h+')" fill="#171931"><path d="M-3 225V0L0 -17 4 0V225ZM4 6Q30 -6 62 8L118 17 88 38 105 66Q49 38 4 65ZM-40 225L-26 192 4 180 47 205 85 231Z"/><path fill="#f9b28b" d="M35 14L48 30 35 45 22 30Z"/></g>'
+ return svg+'</svg>'
+}
+const scenes=[art(),art(true),art(false,true)]
+function header(){
+ return `<header class="top"><div class="brand">${logo}围谈 <small>0.2 原型</small></div><nav class="tabs" aria-label="切换方案">${Object.entries(views).map(([k,n])=>bt('v:'+k,'<b>'+k+'</b>'+n,'',k+' '+n,'aria-pressed="'+(v===k)+'"')).join('')}</nav><div class="row tools"><span class="small">离线演示</span>${tool('budget','cols','费用中心')}${tool('settings','settings','房间设置')}${tool('help','info','操作指南')}</div></header>`
+}
+function club(){
+ const chat=R.chat.map((p,i)=>`<div class="post">${p.id<0?'<span class="tile">'+ic('hand')+'</span>':face(p.id,34)}<div class="fill"><div class="spread"><b>${p.id<0?'我':text(p.id)}</b><small>${i<3?'开局前':'刚刚'}</small></div><p>${esc(p.text)}</p></div></div>`).join('')
+ return `<main class="section">${title(R.name,'房间大厅　 /　 ROOM 0'+(rid+1),roomBtn()+btn('invite','邀请朋友','people')+primary('new','开一局','plus'))}
+ <div class="club"><div class="col">
+ <section class="cover">${scenes[R.game?2:0]}<div class="coverCopy">${pill('<i class="dot"></i> 第 '+R.round+' 局　'+stageName())}<h2>${games[R.game]}</h2><p>${R.seats.length} 人桌　 /　 主持 · ${esc(R.gm)}</p><div class="row">${primary('v:C','进入牌桌','play')+btn('history','对局记录','clock')}</div></div></section>
+ <div class="spread"><h2>本局阵容　<small>${R.seats.length} 人入座</small></h2>${btn('v:D','全部角色','arrow','plain')}</div>
+ <div class="lineup">${R.seats.map((i,j)=>bt('pick:'+i,`<span class="mono">0${j+1}</span>${face(i,70)}<b class="cut">${text(i)}</b><small class="cut">${label(i)}</small>`,'slot '+(i===speaker()?'live':''))).join('')}</div>
+ <div class="pair">${bt('plan','<span class="tile">'+ic('swords',23)+'</span><span class="fill"><span class="cut">连局与赛事</span><small>'+R.format+' · '+activity[R.mode]+'</small></span>'+ic('arrow'),'roomcard')+bt('gm','<span class="tile">'+ic('spark',23)+'</span><span class="fill"><span class="cut">管理员 · '+esc(R.gm)+'</span><small>'+R.host+'</small></span>'+ic('arrow'),'roomcard')}</div>
+ </div><aside class="panel lobby"><div class="spread"><h2>大厅消息</h2>${pill('公共')}</div><div class="box"><div class="row">${ic('pin')}<b>${esc(R.gm)} · 主持</b></div><p class="meta">${R.closed?'本局结束，可以一起复盘。':'游戏已经开始，参赛者将在赛后收到大厅消息。'}</p></div>
+ <div class="log">${chat}</div><form id="chat" class="compose"><input required maxlength="180" aria-label="大厅发言" placeholder="发到大厅…" name="message">${bt('send',ic('send'),'primary','发送')}</form><div class="spread small"><span>${R.people.filter(s=>s.active).length} 位已激活</span>${btn('plan','活动 · '+activity[R.mode],'settings','plain')}</div></aside></div></main>`
+}
+function work(){
+ const actions=[['rooms','切换房间','list'],['new','准备开局','plus'],['v:D','房间角色','people'],['models','模型库','cols'],['budget','费用中心','clock'],['gm','管理员','spark'],['plan','连局与赛事','swords'],['invite','局域网邀请','send']]
+ return `<main class="work"><aside class="rail col"><span class="kicker">房间管理</span>${actions.map(x=>btn(...x,'')).join('')}</aside><div class="workarea">
+ ${title(R.name,'工作台　 /　 '+current(),btn('fault','模拟模型故障','info')+primary('v:C','查看对局','eye'))}
+ <div class="facts">${[['本局状态',R.paused?'待交接':R.closed?'已结束':'进行中','v:C'],['已激活角色',R.people.filter(x=>x.active).length+' / '+R.people.length,'v:D'],['本房已用',money(R.cost),'budget'],['自主活动',activity[R.mode],'plan']].map(([a,b,c])=>bt(c,'<small class="spread">'+a+ic('arrow',14)+'</small><strong>'+b+'</strong>','panel')).join('')}</div>
+ <div class="workgrid"><div class="col"><section class="panel"><div class="spread"><h2>席位与模型</h2>${btn('models','模型库','settings','plain')}</div><div class="gridrow head"><span>角色</span><span>执行模型</span><span>状态</span><span>交接</span></div>
+ ${R.seats.map(i=>`<div class="gridrow">${bt('pick:'+i,user(i,36,'席位 0'+pos(i)),'plain')}<span class="cut">${label(i)}</span>${i===speaker()?pill(R.paused?'异常':'当前席'):'<small>待命</small>'}${tool('swap:'+i,'reply','切换模型 · '+text(i))}</div>`).join('')}</section>
+ <section class="panel spread wrap"><div><h3>${esc(R.gm)} · 中立管理员</h3>${meta(R.host+' · 程序裁决')}</div>${btn('gm','管理主持','settings')}</section></div>
+ <aside class="col"><section class="panel stack"><div class="spread"><h2>房间预算</h2>${btn('budget','明细','arrow','plain')}</div><div><b>${money(R.cost)}</b> <small>/ ${money(R.cap)}</small><div class="meter"><i style="width:${Math.min(100,100*R.cost/R.cap)}%"></i></div></div>${meta('本局上限 '+money(capMatch)+' · '+calls+' 次调用')}</section>
+ <section class="panel col"><div class="spread"><h2>事件记录</h2>${tool('history','clock','历史对局')}</div>${[...R.logs,stageName()+' · '+person(speaker()).name,'主持已核对阵容与规则','成员加入房间'].slice(0,5).map((s,j)=>`<div class="timeline"><small>${j?'本局':'最近'}</small><p>${esc(s)}</p></div>`).join('')}${R.paused?primary('swap:'+speaker(),'处理当前异常'):btn('plan','设置自动组局','swords')}</section></aside></div></div></main>`
+}
+const words=['我想先听听最后一位的判断。上一轮，只有他临时改了票。','大家都盯着三号。最先提到他的是谁？','如果把刚才的发言倒过来看，有两个人的说法对不上。','我没有改过自己的判断。我在等另一个人先表态。','先别急着投。回到第一轮，谁最先说出了那个名字？','我已经有答案了。这一次，我想听你自己说。']
+const roles=['平民','狼人','预言家','平民','狼人','平民']
+const role=i=>R.game?['星骑','潮卫','岚军'][pos(i)-1]:roles[pos(i)-1]
+const lineAt=t=>esc(R.actions[t]||(R.game?['架盾，等待下一轮。','我选择突进，向三号发起攻击。','休整，回复一点体力。'][t%3]:words[t]))
+function stage(){
+ const i=speaker(),reveal=['导演','上帝'].includes(R.view)
+ let speech=lineAt(R.turn)
+ if(R.paused)speech='当前行动还没有提交。等待主持处理模型交接。'
+ if(R.closed)speech='这段演示已经结束。回到大厅，看看大家怎么复盘。'
+ return `<main class="stage">${scenes[1]}<div class="spread stageHead"><div><div class="kicker">${R.name} / ${current()}</div><h1>${stageName()}</h1></div><div class="row">${btn('perspective',R.view+'视角','eye')+btn('history','记录','list')+tool('clean','full','纯净观战')}</div></div>
+ <div class="speech">${bt('pick:'+i,face(i,100),'','查看当前角色')}<b class="accent">${pos(i)} 号 · ${text(i)}</b><h2>${speech}</h2>
+ ${R.paused&&canManage()?primary('swap:'+i,'交接模型','reply'):R.view==='玩家'&&!R.closed&&!R.paused&&pos(i)===1?primary('act','我的行动','hand'):'<span class="meta">模拟发言　'+(R.turn+1)+' / 6</span>'}</div>
+ <div class="cast">${R.seats.map((n,j)=>bt('pick:'+n,user(n,43,(j+1)+' 号 · '+(reveal||R.game||R.view==='玩家'&&!j?role(n):'身份隐藏')),'glass '+(n===i?'live':''))).join('')}</div>
+ <div class="playbar row glass">${tool('prev','prev','上一条')+primary('play',playing?'暂停':R.closed?'回放':'播放',playing?'pause':'play')+tool('step','next','下一条')+tool('viewlog','note','本局发言')+tool('v:A','back','返回大厅')}</div>
+ ${clean?btn('clean','退出纯净','back','restore glass'):''}</main>`
+}
+const relations=['宿敌','老搭档','损友','冤家','亦敌亦友']
+function relation(i,j){
+ if(!person(i).sessions||!person(j).sessions)return '<b>'+text(i)+' → '+text(j)+'</b>'+meta('尚无共同对局，关系未知。')+btn('other','换个对象','people')
+ let scores=[72,31,85,66,91].map((n,k)=>i===0&&j===1?n:15+(i*43+j*13+k*27+rid*9)%83)
+ return `<div class="spread"><span class="row">${face(j,36)}<b>${text(i)} → ${text(j)}</b></span>${pill(relations[(i*2+j+4)%5])}</div><div>${['好感','信任','威胁','默契','熟悉'].map((n,k)=>`<div class="bars"><small>${n}</small><div class="meter"><i style="width:${scores[k]}%;background:${k%2?'var(--good)':'var(--accent)'}"></i></div><b>${scores[k]}</b></div>`).join('')}</div><div class="spread wrap">${btn('reverse:'+j,'反向评价','reset')+btn('other','换个对象','people')}</div>`
+}
+let peer=1
+function dossier(){
+ const i=selected,s=person(i),manage=canManage()
+ let info=meta('公开资料')+'<p>'+esc(s.bio||'尚未形成性格描述')+'</p>'
+ if(manage){
+  info=`<div class="tabs">${['角色资料','关系','成长记录'].map((n,k)=>bt('detail:'+k,n,'',n,'aria-pressed="'+(detail===k)+'"')).join('')}</div>`+
+  (detail===0?`<div><small>性格与习惯</small><p>${esc(s.bio||'等待对局经历积累')}</p></div><div class="spread wrap"><span>默认模型　<b>${esc(s.model)}</b></span>${btn('swap:'+i,'切换模型','reply')}</div><div class="spread wrap"><span>名号　${s.locked?'已锁定':'允许自主修改'}</span>${btn('toggle:'+i,s.active?'停用角色':'激活角色','check')}</div>`:
+   detail===1?relation(i,peer):[...s.history,...(s.sessions?['参与 '+s.sessions+' 局 · 最近一次复盘',i===0?'第 6 局 · 误判一次跟票后，开始先核对投票顺序。':'第 3 局 · 自主补全了登场宣言。']:[]),'首次加入 '+R.name].map((n,k)=>'<div class="timeline"><small>记录 '+(k+1)+'</small><p>'+esc(n)+'</p></div>').join(''))
+ }
+ return `<section class="bio col"><div class="spread"><div class="row">${face(i,60)}<div class="fill"><div class="kicker">${s.id}</div><h2 class="cut">${text(i)}</h2></div></div>${manage?btn('edit:'+i,'编辑','settings'):pill('公开')}</div>
+ <blockquote>${esc(s.intro||'暂未填写登场宣言')}</blockquote>${info}</section>`
+}
+function archive(){
+ return `<main class="section">${title('房间角色',R.name+'　/　 '+R.people.length+' 位成员',roomBtn()+(canManage()?primary('create','创建角色','plus'):''))}
+ <div class="archive"><div class="cards">${R.people.map((s,i)=>bt('pick:'+i,`<span class="picture" style="--tone:${palettes[s.avatar]}">${face(i,120)}<span class="mono">0${i+1}</span></span><span class="whoName cut">${text(i)}</span><small class="cut">${s.active?label(i):'未激活'}</small>`,'portrait',s.name.replace(/[<>"&]/g,''),'aria-pressed="'+(i===selected)+'"')).join('')}</div>${dossier()}</div></main>`
+}
+function paint(enter=false){
+ document.body.dataset.v=v
+ document.body.classList.toggle('clean',clean)
+ const action=document.activeElement?.dataset?.act
+ app.innerHTML=header()+({A:club,B:work,C:stage,D:archive}[v])()
+ if(enter)app.querySelector('main').classList.add('pop')
+ if(action)app.querySelector('[data-act="'+CSS.escape(action)+'"]')?.focus({preventScroll:true})
+ if($('.log'))$('.log').scrollTop=$('.log').scrollHeight
+}
+function note(t){
+ clearTimeout(msgTimer)
+ $('#toast').textContent=t
+ $('#toast').classList.add('on')
+ msgTimer=setTimeout(()=>$('#toast').classList.remove('on'),2400)
+}
+function stop(){playing=false;clearInterval(clock)}
+function go(k){stop();modal.close();v=k;clean=false;paint(true);window.scrollTo(0,0)}
+function done(t){modal.close();paint();if(t)note(t)}
+function popup(h,content){
+ if(playing){stop();paint()}
+ modal.innerHTML=`<div class="spread dhead"><h2 id="modalTitle">${h}</h2>${tool('close','x','关闭')}</div><div class="dbody col">${content}</div>`
+ if(!modal.open)modal.showModal()
+ modal.scrollTop=0
+ modal.querySelector('button').focus({preventScroll:true})
+}
+const opts=(items,sel)=>items.map((x,i)=>`<option value="${i}" ${x===sel||i===sel?'selected':''}>${esc(String(x))}</option>`).join('')
+const select=(name,title,list,val)=>`<label>${title}<select name="${name}">${opts(list,val)}</select></label>`
+const field=(name,title,val,extra='')=>`<label>${title}<input name="${name}" value="${esc(String(val))}" ${extra}></label>`
+const check=(name,t,on)=>`<label class="row"><input type="checkbox" name="${name}" ${on?'checked':''}>${t}</label>`
+const form=(name,body,save='保存设置')=>`<form id="${name}" class="col">${body}<div class="alert" role="alert"></div><button class="primary" type="submit">${save}</button></form>`
+const optNum='type="number" required min="1" max="100000" step="1"'
+function edit(i){
+ const s=person(i)||{name:'',avatar:0,model:models[0],bio:'',intro:''}
+ popup(person(i)?'编辑角色卡':'创建房间角色',form('profile',
+ `<input type="hidden" name="idx" value="${i}"><div class="spread">${av(s.avatar,55)}${btn('suggest','自主拟卡预览','spark')}</div><div id="preview" hidden></div>
+ <div class="pair dialogpair">${field('name','名号',s.name,'maxlength="16" placeholder="留空自动编号" '+(s.locked?'readonly':''))+select('avatar','头像',members.map(z=>z[0]),s.avatar)}</div>
+ ${check('lock','锁定名号，角色不能自行更改',s.locked)}
+ ${select('model','默认模型',models,s.model)+field('intro','登场宣言',s.intro,'maxlength="72"')}
+ <label>性格与习惯<textarea rows="3" maxlength="280" name="bio" placeholder="可留空，等待赛后反思">${esc(s.bio)}</textarea></label>`,'保存到本房间'))
+}
+function swap(i){
+ if(!canManage())return note('请先切换至导演视角')
+ const active=R.seats.includes(i)&&!R.closed
+ popup('模型交接',user(i,53,'当前 · '+label(i))+meta(R.name+' / '+person(i).id+'　保留角色记忆与已完成的行动。')+
+ form('swap',`<input type="hidden" name="idx" value="${i}">${select('model','交接给',models,binding(i)==='DeepSeek'?'GPT':'DeepSeek')}
+ ${select('scope','生效范围',active?['仅该角色下一步','仅本局','永久更换']:['永久更换'],0)}
+ <div class="box">交接清单${meta('角色资料、授权记忆、本席已知信息、当前任务和私人笔记。演示不会发送请求。')}</div>`,'确认交接'))
+}
+function newGame(){
+ popup('准备开局',form('newGame',select('game','选择游戏',games,R.game)+
+ `<div class="spread"><b>本局座次</b>${btn('shuffle','随机选择','reset')}</div>
+ <div class="pair">${R.people.map((p,i)=>`<label class="option"><input name="seat" type="checkbox" value="${i}" ${R.seats.includes(i)?'checked':''} ${!p.active?'disabled':''}>${face(i,29)}<span class="cut">${text(i)}${p.active?'':' · 停用'}</span></label>`).join('')}</div>
+ ${meta('狼人杀选 6 人，三军争衡选 3 人。演示新开一局会替换当前片段，不会改动正式程序。')}`,'开始模拟对局'))
+}
+function plan(){
+ popup('连局与赛事',form('plan',select('mode','房间活动',activity,R.mode)+
+ '<div class="pair">'+select('format','赛制',['自由对战','积分赛','单淘汰','循环联赛'],R.format)+select('roster','选人',['固定阵容','随机阵容','轮换阵容'],R.roster)+'</div>'+
+ field('cycles','最多进行几局',R.cycles,optNum)+meta('自主活动可提议、报名和组局。达到期限或预算即停。原型只保存设置，不会后台运行。')+
+ '<div class="box stack"><b>积分榜示例</b>'+R.seats.slice(0,3).map((i,j)=>'<div class="spread"><span>'+(j+1)+'　'+text(i)+'</span><b>'+(9-j*3)+' 分</b></div>').join('')+'</div>'))
+}
+function budget(){
+ popup('费用中心',form('budget',
+ `<div class="pair">${select('currency','显示币种',['人民币 CNY','美元 USD'],currency==='CNY'?0:1)+field('rate','1 USD 折合 CNY',rate,'type="number" min="0.01" max="999" step="0.01" required')}</div>
+ <div id="costs" class="box stack"></div>
+ <div class="pair dialogpair">${field('daily','全局每日上限 · CNY',daily,optNum)+field('cap','本房上限 · CNY',R.cap,optNum)+field('match','单局上限 · CNY',capMatch,optNum)+field('calls','单局调用次数',calls,optNum)}</div>
+ ${meta('汇率与金额为模拟数据，按原始人民币金额换算。未返回用量的请求单独列出。')}`))
+ updateCosts()
+}
+function updateCosts(){
+ const f=$('#budget'),usd=f.currency.value==='1',fx=Number(f.rate.value)
+ $('#costs').innerHTML=[['今日',11.52],['本月',57.60],['累计',144],['本房',R.cost],['主持 / 本房',R.cost*.12],['记忆整理 / 本房',R.cost*.18],['单局平均 / 本房',R.cost/R.round],['未知费用','1 次']].map(([t,n])=>'<div class="spread"><span>'+t+'</span><b>'+(typeof n==='string'?n:usd?(fx>0?'$ '+(n/fx).toFixed(2):'汇率待填'):'¥ '+n.toFixed(2))+'</b></div>').join('')
+}
+function showLog(){
+ popup('本局发言',words.slice(0,R.turn+(R.paused?0:1)).map((_,j)=>'<div class="timeline"><b>'+text(R.seats[j%R.seats.length])+'</b><p>'+lineAt(j)+'</p></div>').join(''))
+}
+function step(delta=1){
+ if(R.paused){stop();paint();return note('本局暂停，等待模型交接')}
+ if(delta>0&&!R.closed)delete R.once[speaker()]
+ if(R.closed&&delta>0){R.turn=0;R.closed=false}
+ else if(R.turn+delta>5){stop();R.closed=true}
+ else{R.closed=false;R.turn=Math.max(0,R.turn+delta)}
+ paint()
+}
+function pick(i){
+ if(selected!==i){selected=i;detail=0;peer=(i+1)%R.people.length}
+ if(v!=='D')go('D')
+ else paint()
+ if(innerWidth<=980) $('.bio').scrollIntoView({block:'nearest'})
+}
+function dispatch(key){
+ const [action,arg]=key.split(':'),i=Number(arg)
+ switch(action){
+ case 'v':go(arg);break
+ case 'close':modal.close();break
+ case 'rooms':popup('切换房间',rooms.map((r,k)=>bt('room:'+k,`<span class="tile">${ic('orbit')}</span><span class="fill"><b>${r.name}</b>${meta(r.people.length+' 位角色 · 第 '+r.round+' 局')}</span>${ic(k===rid?'check':'arrow')}`,'roomcard')).join('')+meta('各房间的角色、对局、记忆和活动设置独立。'));break
+ case 'room':R=rooms[rid=i];selected=detail=0;peer=1;go('A');break
+ case 'new':newGame();break
+ case 'shuffle':{
+  const list=[...document.querySelectorAll('[name=seat]:enabled')]
+  for(let j=list.length-1;j>0;j--){let k=Math.floor(Math.random()*(j+1));[list[j],list[k]]=[list[k],list[j]]}
+  list.forEach((x,j)=>x.checked=j<($('#newGame').game.value==='0'?6:3));break}
+ case 'pick':pick(i);break
+ case 'detail':detail=i;paint();break
+ case 'reverse':peer=selected;selected=i;paint();break
+ case 'other':popup('选择关系对象',R.people.map((p,j)=>j===selected?'':bt('peer:'+j,user(j),'roomcard')).join(''));break
+ case 'peer':peer=i;done();break
+ case 'create':edit(-1);break
+ case 'edit':edit(i);break
+ case 'toggle':
+  if(R.seats.includes(i)&&!R.closed)return note('该角色正在对局中，结束后可停用')
+  person(i).active=!person(i).active;paint();break
+ case 'suggest':{
+  const p=$('#preview')
+  p.hidden=false;p.innerHTML='<div class="box stack"><b>临川 · 独立观察者</b>先记下一票，再听下一个理由。'+btn('adopt','采用草稿','check')+'</div>';break}
+ case 'adopt':{
+  const e=$('#profile').elements
+  if(!e.lock.checked)e.name.value='临川'
+  e.bio.value='独立观察者，先记录事实，再做判断。';e.intro.value='先记下一票，再听下一个理由。'
+  $('#preview').hidden=true;break}
+ case 'swap':swap(i);break
+ case 'fault':if(!canManage())return note('仅导演可模拟交接')
+  R.paused=true;R.closed=false;R.logs.unshift('模型无正文 · 当前行动未提交');paint();swap(speaker());break
+ case 'budget':budget();break
+ case 'plan':plan();break
+ case 'gm':popup('中立管理员',form('gm',field('gm','管理员名号',R.gm,'required maxlength="12"')+select('host','主持方式',['程序主持',...models.map(m=>m+' 主持')],R.host)+meta('AI 主持失败时由程序接管。管理员不能参赛、读私人笔记或改写胜负。')));break
+ case 'settings':popup('房间设置 · '+R.name,form('settings',select('visibility','向角色披露模型',visibility,R.visibility)+check('disclose','允许主动询问和自报模型',R.disclose)+meta('设计预览仅模拟标签切换。角色能否得知其他模型，还受披露范围限制。'))+btn('gm','配置管理员','spark')+btn('plan','管理自动组局','swords')+btn('models','查看模型库','cols'));break
+ case 'models':popup('模型库',meta('服务商 / 账号 / 可用模型　·　模拟目录')+[['CloseAI','主账号','GPT、Gemini、豆包'],['CloseAI','备用账号','Kimi、Qwen'],['DeepSeek','直连','DeepSeek']].map(([n,a,m])=>`<details class="box"><summary>${n}　·　${a}</summary><p>${m}</p>${meta('流式输出 · 超时 90 秒 · 重试 1 次')}</details>`).join('')+btn('budget','查看调用费用','cols'));break
+ case 'invite':popup('邀请朋友',form('invite',select('role','浏览器身份',['观众','玩家','房间管理员'],R.invite)+meta('正式版为每位真人签发独立授权。这里仅预览加入身份，不创建链接或监听端口。'),'预览邀请'));break
+ case 'history':popup('对局记录',btn('viewlog','查看本局发言','chat')+Array.from({length:Math.min(3,R.round-1)},(_,j)=>'<div class="box"><b>第 '+(R.round-1-j)+' 局　'+games[j%2]+'</b>'+meta(['好人胜利 · 16 步',person(1).name+' 获胜 · 13 步','狼人胜利 · 20 步'][j].replaceAll('&','&amp;').replaceAll('<','&lt;'))+'</div>').join(''));break
+ case 'viewlog':showLog();break
+ case 'perspective':popup('观战视角',form('view',select('view','选择身份',['观众','玩家','上帝','导演'],R.view)+meta('玩家预览使用 1 号席，只显示自己的隐藏身份。上帝只读，导演可接管。此处模拟展示，正式版由主机鉴权。'),'切换视角'));break
+ case 'act':popup('我的行动',form('act',R.game?select('move','演示出牌',['突进','架盾','休整'],0):field('line','公开发言','','required maxlength="120"'),'提交模拟行动'));break
+ case 'play':if(playing){stop();paint()}else if(R.paused)note('请先处理模型交接');else{if(R.closed){R.turn=0;R.closed=false}playing=true;paint();clock=setInterval(()=>step(),3200)}break
+ case 'clean':clean=!clean;paint();break
+ case 'step':stop();step();break
+ case 'prev':stop();step(-1);break
+ case 'send':$('#chat').requestSubmit();break
+ case 'help':popup('四套方案 · 操作指南','<p>用顶部标签或数字键 1–4 切换同一房间的四个设计方向。按 Esc 关闭弹窗或退出纯净观战。</p><div class="stack">'+Object.entries(views).map(([k,t],j)=>btn('v:'+k,k+'　'+t+'　·　'+['选座开局','模拟交接','查看字幕','角色互评'][j],'arrow')).join('')+'</div>'+meta('本地样例，无真实模型、权限、计费、规则结算或后台任务。界面状态仅保存在本页，刷新立即重置。'));break
+ }
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)dispatch(b.dataset.act)})
+document.addEventListener('keydown',e=>{
+ if(modal.open||e.target.closest('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey)return
+ if(e.key==='Escape'&&clean){clean=false;paint()}
+ else if(/^[1-4]$/.test(e.key))go('ABCD'[Number(e.key)-1])
+})
+modal.addEventListener('input',e=>{
+ const f=e.target.form
+ if(f?.id==='budget')updateCosts()
+ if(f?.id==='profile'){
+  if(e.target.name==='avatar')f.querySelector('.face').outerHTML=av(+e.target.value,55)
+  if(e.target.name==='lock')f.elements.name.readOnly=e.target.checked
+ }
+})
+document.addEventListener('submit',e=>{
+ e.preventDefault()
+ const f=e.target,d=new FormData(f),get=k=>String(d.get(k)||'').trim(),num=k=>Number(d.get(k)),fail=t=>f.querySelector('.alert').textContent=t
+ switch(f.id){
+ case 'chat':if(get('message')){R.chat.push({id:-1,text:get('message')});paint();$('.compose input').focus()}return
+ case 'newGame':{
+  const seats=d.getAll('seat').map(Number),game=num('game')
+  if(seats.length!==(game?3:6))return fail(game?'请选择 3 位角色':'请选择 6 位角色')
+  Object.assign(R,{game,seats,turn:0,closed:false,paused:false,round:R.round+1,overlay:{},once:{},actions:{},view:'导演'})
+  R.logs.unshift(current()+' 开始');go('C');return}
+ case 'profile':{
+  const i=num('idx'),s=person(i),name=get('name')||'成员 '+(R.people.length+1)
+  if(R.people.some((p,j)=>p.name===name&&j!==i))return fail('本房间已有同名角色')
+  const next={name,model:models[num('model')],intro:get('intro'),bio:get('bio'),avatar:num('avatar'),locked:d.has('lock')}
+  if(s){s.history.unshift('资料修订 · '+s.name+' → '+name);Object.assign(s,next)}
+  else{selected=R.people.length;peer=0;detail=0;R.people.push({...next,active:true,history:[],sessions:0,id:'R'+(rid+1)+' · '+(selected+1)})}
+  done('角色卡已更新');return}
+ case 'swap':{
+  const i=num('idx'),s=person(i),m=models[num('model')],scope=f.scope.selectedOptions[0].text
+  if(scope==='永久更换'){s.model=m;delete R.overlay[i];delete R.once[i];s.history.unshift('模型改绑 · '+m)}
+  else if(scope==='仅本局'){R.overlay[i]=m;delete R.once[i]}else R.once[i]=m
+  if(i===speaker())R.paused=false
+  R.logs.unshift(s.name+' → '+m+' · '+scope);done('交接完成，当前步骤未推进');return}
+ case 'plan':Object.assign(R,{mode:num('mode'),cycles:num('cycles'),format:f.format.selectedOptions[0].text,roster:f.roster.selectedOptions[0].text});break
+ case 'budget':currency=num('currency')?'USD':'CNY';rate=num('rate');daily=num('daily');R.cap=num('cap');calls=num('calls');capMatch=num('match');break
+ case 'settings':R.visibility=num('visibility');R.disclose=d.has('disclose');break
+ case 'gm':if(!get('gm'))return fail('请输入名号');R.gm=get('gm');R.host=f.host.selectedOptions[0].text;break
+ case 'invite':R.invite=f.role.selectedOptions[0].text;popup('邀请预览','<b>'+R.name+' · '+R.invite+'</b>'+meta('仅限本房间，正式版需通过主机授权。演示未开启共享。'));return
+ case 'view':R.view=f.view.selectedOptions[0].text;detail=0;break
+ case 'act':{
+  const action=R.game?f.move.selectedOptions[0].text:get('line')
+  if(!action)return fail('请填写发言')
+  R.actions[R.turn]=action;R.logs.unshift('真人提交 · '+action);modal.close();step();return}
+ }
+ done('已更新演示设置')
+})
+paint(true)
+</script></body></html>

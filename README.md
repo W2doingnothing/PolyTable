@@ -4,6 +4,12 @@
 
 [开发分支 dev](https://github.com/W2doingnothing/TableChorus/tree/dev) · [版本记录](CHANGELOG.md) · [MITNC-1.0](LICENSE)
 
+## 0.2 设计评审
+
+先看[产品需求和验收](docs/0.2/requirements.md)与[模块及存储设计](docs/0.2/architecture.md)。下载或在本地双击 [TableChorus.html](docs/0.2/TableChorus.html)，用顶部标签或数字键 1–4 切换四套原型。可试试在管理工作台模拟故障，换模型后去沉浸观战单步播放，再去角色中心查看双向关系。Esc 退出弹窗或纯净观战。
+
+演示只使用本页样例，刷新重置。费用、模型、邀请、权限和动作均为模拟。正式程序仍按下文启动。
+
 ## 开始使用
 
 在 Windows 上按文末步骤安装一次依赖。双击本机 **TableChorus.exe** 或桌面「围谈」快捷方式启动（直接加载当前源码，不用每次重新打包）。未生成启动器时也可使用 **TableChorus.cmd**。系统需要 Microsoft Edge WebView2。桌面端同时是房间主机，无需另开网页服务。Talk.html 仅供离线预览设计。

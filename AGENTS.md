@@ -38,3 +38,8 @@
 - completion.py 解析响应，仅保留安全结束原因、状态、可见字符数和已报告用量。server.Talk.commit_turn 在副本执行 engine.accept，落盘成功才替换原状态。tests/test_recovery.py 覆盖短回复、异常、重试、取消和恢复。
 - characters.py 负责旧角色兼容和按角色派生私有战绩。web/characters.js 复用原生 dialog、头像与表单。角色 ID、每局身份和模型引用彼此独立。房间删除只走 previewDelete 和 deleteRoom，测试用 tests/test_rooms.py 隔离库。旧聊天与辩论仅保留兼容路径。
 - clash.py 实现三军争衡，动作与真人共用 task / accept。tests/test_clash.py 验证手牌、战斗、恢复和结算。新增 JS 也要做 node --check。当前阶段的风险、验收和待办见 DEVELOPMENT.md。
+
+## 0.2 设计评审
+
+- 需求和架构分别见 docs/0.2/requirements.md、docs/0.2/architecture.md。docs/0.2/TableChorus.html 是单文件离线原型，内联复用 web/ui.js 的图标、按钮和头像，维护时手动核对。四套视图共用样例和弹窗，勿接入用户存档、密钥或外部资源。
+- 使用现有浏览器测试环境执行 node tests/prototype.cjs。可将 TALK_SHOTS 指向本地忽略目录 .qa 保存截图。原型不影响 VERSION 或正式启动入口。
