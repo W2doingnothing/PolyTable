@@ -49,3 +49,9 @@
 
 - 需求和架构分别见 docs/0.2/requirements.md、docs/0.2/architecture.md。docs/0.2/TableChorus.html 是单文件离线原型，内联复用 web/ui.js 的图标、按钮和头像，维护时手动核对。四套视图共用样例和弹窗，勿接入用户存档、密钥或外部资源。
 - 使用现有浏览器测试环境执行 node tests/prototype.cjs。可将 TALK_SHOTS 指向本地忽略目录 .qa 保存截图。原型不影响 VERSION 或正式启动入口。
+
+## 0.2.2 维护
+
+- clubs.seat_order 按本房最后一局的角色 ID 排座。新建界面默认开启，旧 API 未传 shuffle 时保持顺序。werewolf.options 和 web/app.js 的投票表单使用 0 明确弃票，不能把缺值当作弃票。
+- web/portraits.js 复用原生文件选择与 Canvas 预览，portraits.py 只接收固定尺寸 RGBA，生成无原图元数据的 PNG。头像库与整房删除共用数据库事务，局域网仅投影共享对局所用头像。不要往对局快照塞入图像、用户路径或密钥。
+- billing.prepare / settle 记录单局模型请求预留和结算。completion.read 只记录安全计时与结束信息。tests/test_table.py 覆盖错位排座、弃票、头像权限和回滚、流尾等待、猎人超时交接和费用。新增浏览器脚本也需 node --check。
