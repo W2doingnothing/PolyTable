@@ -202,14 +202,17 @@ function stage(){
  <div class="deck center">${tool('prev','prev','上一条')}${play()}${tool('next','next','下一条')}${room.mayChat?textbtn('write','chat','插话'):tool('details','settings','控制')}</div></section>
  <aside class="log"><div class="spread loghead"><h2>发言记录</h2>${textbtn('details','people','成员与控制')}</div>${errorBox()}<div class="scroll stream">${transcript()}</div>${room.mayChat?composer():''}</aside></main>`
 }
+const FOLLOW_TOLERANCE_PX=2
 function render(fresh=false){
  const old=$('.stream,.sheet'),focus=document.activeElement
  const name=focus?.dataset?.act,selection=focus?.selectionStart,typing=focus?.tagName==='TEXTAREA'&&!modal.open
- const bottom=!old||old.scrollTop+old.clientHeight>=old.scrollHeight-32
+ // Once innerHTML detaches the old element its scrollTop reads as zero.
+ const top=old?.scrollTop??0
+ const bottom=!old||top+old.clientHeight>=old.scrollHeight-FOLLOW_TOLERANCE_PX
  document.body.dataset.v=room?layout:0
  app.innerHTML=header()+((lobby||!room)&&host()?lobbyView():[chat,compare,stage][layout]())
  const el=$('.stream,.sheet')
- if(el)el.scrollTop=fresh?(layout===1?0:el.scrollHeight):bottom?el.scrollHeight:old.scrollTop
+ if(el)el.scrollTop=fresh?(layout===1?0:el.scrollHeight):bottom?el.scrollHeight:top
  if(typing&&$('main textarea')){const t=$('main textarea');t.focus();t.setSelectionRange(selection,selection)}
  else if(name&&!modal.open)app.querySelector('[data-act="'+CSS.escape(name)+'"]')?.focus({preventScroll:true})
 }

@@ -41,9 +41,35 @@ async function main(){
     await click(p,'new:2')
     assert.equal(await p.inputValue('#create [name=count]'),'9')
     await p.selectOption('[name=count]','18')
+    await p.evaluate(()=>document.querySelectorAll('#create [name^=intro]').forEach((el,i)=>el.value='演练 '+i+' 号'))
     await p.click('#create [type=submit]')
     await p.waitForSelector('.seats18')
     assert.equal(await p.locator('.seats18 .seat').count(),18)
+    for(const perspective of ['self','all']){
+      await click(p,'view')
+      await click(p,'as:'+perspective)
+      await p.waitForFunction(v=>room?.god===(v==='all')&&!modal.open,perspective)
+      const result=await p.evaluate(()=>{
+        const stream=()=>document.querySelector('.log .stream')
+        const gap=()=>stream().scrollHeight-stream().clientHeight-stream().scrollTop
+        const append=()=>{
+          room.events.push({...room.events.at(-1),id:room.events.length+1,seat:2,text:'演练追加记录'})
+          render()
+        }
+        append()
+        const latest=gap()
+        stream().scrollTop=256
+        append()
+        render()
+        const reading=stream().scrollTop
+        stream().scrollTop=stream().scrollHeight
+        append()
+        return {latest,reading,resumed:gap()}
+      })
+      assert.deepEqual(result,{latest:0,reading:256,resumed:0},perspective)
+    }
+    await click(p,'view')
+    await click(p,'as:self')
     for(const width of [320,390,768,1024,1440]){
       await p.setViewportSize({width,height:width<700?640:820})
       await snap(p,width+'_large')
