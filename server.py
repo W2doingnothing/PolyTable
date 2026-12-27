@@ -142,7 +142,7 @@ class Talk:
                           running_club=self.rooms.get(self.active,{}).get("club"),
                           club=group,clubs=[dict(id=g["id"],name=g["name"]) for g in self.directory.items.values()],
                           can_shuffle=True,can_fx=True,can_import=self.directory.can_import(),logos=clubs.LOGOS,can_sync_logo=self.shortcut is not None,
-                          boards=[werewolf.plan(n) for n in range(werewolf.QUICK,werewolf.MAX_SEATS+1)],
+                          gods=werewolf.GODS, boards=[werewolf.recommendation(n) for n in range(werewolf.QUICK,werewolf.MAX_SEATS+1)],
                           presets=group["members"],active=self.active,can_restart=self.restart is not None)
         return result
 
@@ -482,6 +482,10 @@ class Talk:
             self.models=self.directory.transfer(self.models,d["confirm"])
             self.signal()
             return {"message":"已导入旧模型配置，未测试连接"}
+        if a=="saveBoard":
+            result=self.directory.save_board(d)
+            self.signal()
+            return result
         if a=="addPortrait":
             result=self.directory.add_portrait(d)
             self.signal()
@@ -717,7 +721,7 @@ def make_app(talk,lan,origin):
 
     @app.get("/{asset}")
     async def assets(asset:str):
-        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js",
+        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js",
                           *(f"logo-{key}.svg" for key in clubs.LOGOS)):
             raise HTTPException(404)
         return FileResponse(ROOT/asset)

@@ -3,10 +3,12 @@ from datetime import datetime
 
 import clash
 
-STAGES = dict(clash="三军争衡",chat="自由讨论", opening="独立立论", ask="交叉提问", answer="回应质询",
+STAGES = dict(signup="警长报名", campaign="竞选发言", withdraw="退选确认", elect="警长投票",
+              runoff="竞选平票发言", reelect="警长复投", direction="警长选方向", badge="移交警徽",
+              clash="三军争衡",chat="自由讨论", opening="独立立论", ask="交叉提问", answer="回应质询",
               closing="双方结辩", judge="裁判评分", night="夜间行动", day="白天讨论",
               vote="秘密投票", polar="平票发言", revote="再次投票", summary="讨论总结",
-              shot="猎人行动", farewell="遗言", finished="已结束")
+              shot="出局开枪", farewell="遗言", finished="已结束")
 
 
 def check(ok, message="操作无效"):

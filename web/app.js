@@ -168,7 +168,7 @@ function errorBox(){
 function timing(t){
  if(!t||t.ms===undefined)return ''
  const seconds=x=>(x/1000).toFixed(2)+' 秒'
- const values=[t.stage==='shot'?'猎人行动':'最近调用',t.status,'共 '+seconds(t.ms)]
+ const values=[t.stage==='shot'?'出局开枪':'最近调用',t.status,'共 '+seconds(t.ms)]
  if(t.headers_ms!==undefined)values.push('响应头 '+seconds(t.headers_ms))
  if(t.content_ms!==undefined)values.push('收到响应头后首段内容 '+seconds(t.content_ms))
  return '<p class="small">'+values.map(esc).join(' · ')+'</p>'
@@ -183,7 +183,7 @@ function meter(){
  return '<p class="small">'+values.join(' · ')+'</p>'+timing(room.timing)+timing(room.shot_timing)
 }
 function details(){
- return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div><div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${s.role||''} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
+ return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div>${room.rules?'<details><summary>本局规则</summary><p class="small">'+esc(room.rules)+'</p></details>':''}<div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${s.role||''} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
  <div class="rule"></div><div class="controls"><div class="spread"><h2>${esc(cursor===null&&!room.result?room.phase:status())}</h2>${host()&&!room.result?tool('options','settings','房间设置'):''}</div>${errorBox()}${play()}${historyBar()}${textbtn('export','note','导出当前记录')}</div>
  ${host()?`<div class="footstats"><div class="cost spread"><div><small>调用 · ${room.tokens.toLocaleString()} tokens</small><strong>${room.calls} / ${room.limit}</strong></div><div><small>已知费用</small><strong>${'¥ '+room.cost.toFixed(6)+(room.unknown?' + 待核对':'')}</strong></div></div>${meter()}</div>`:''}`
 }
@@ -222,7 +222,7 @@ function stage(){
  const seats=room.seats.map((s,i)=>{
   const [x,y]=positions[n]?.[i]||position(n,i)
   const alive=cursor===null?s.alive:e?.alive?.includes(i)
-  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${alive?esc(s.name):'出局'}${s.role?' · '+s.role:''}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
+  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${room.sheriff===i&&cursor===null?'警长 · ':''}${alive?esc(s.name):'出局'}${s.role?' · '+s.role:''}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
  }).join('')
  return `<main class="scene c"><section class="theatre"><div class="night">${night}</div><div class="stagebar spread"><div class="fill"><div class="row">${switcher()}</div><h1>${esc(room.title)}</h1></div>${bt('log',ic('list')+'记录','btn glass')}</div>
  <div class="orbitspace"><div class="orbit ${n===6?'six':''} seats${n} ${n>6?'many':''}" style="--rows:${Math.ceil(n/2)}">${seats}<div class="quote ${data.running?'playing':''}"><div class="wave">${[6,12,9,18,12,21,15,8,14,10,5].map((h,j)=>`<i style="--h:${h}px;--d:-${j*.23}s"></i>`).join('')}</div><b class="gold">${room.error&&cursor===null?'行动已暂停':e?esc(author(e.seat)):'准备就绪'}</b>${room.error&&cursor===null?errorBox():'<p>'+esc(e?.text||'开始后将在这里显示发言')+'</p>'}<span class="small">${esc(status())}</span></div></div></div>
@@ -381,10 +381,12 @@ function newRoom(k=2,o={}){
  popup('开一局 · '+esc(data.club.name),`<div class="row models">${games.map(j=>bt('new:'+j,names[j],'btn '+(j===k?'primary':'outline'))).join('')}</div>`+
  panel('create',`<input type="hidden" name="mode" value="${modes[k]}">${input('对局名称','title',o.title||defaults[k],'required maxlength="120"')}
  ${wolf?select('参与人数','count',data.boards.map(b=>opt(b.size,b.size+' 人 · '+b.wolves+' 狼 '+b.gods.length+' 神 '+b.civilians+' 民'+(b.size>12?' · 实验':''),b.size===n)).join('')):''}
+ ${wolf&&data.gods?boardEditor():''}
  <label class="row seatOrder" ${data.can_shuffle?'':'hidden'}><input type="checkbox" name="shuffle" ${o.shuffle===false?'':'checked'}>随机座号 · 同房上局的角色换座</label>
  <p class="small" id="rules"></p><p class="small">最多一席真人。开局后点开始才会调用模型。仅离线演练时不收费。</p>
  ${cards}<details><summary>预算与输出限制</summary>${limits(o)}${number('单次最大输出 token','output',o.output??800,128,8192)}<label><input name="local" type="checkbox" ${o.local?'checked':''}> 仅允许本机模型</label></details>
  <p class="small" id="estimate"></p>${submit('创建对局','primary wide')}`),true)
+ if(wolf&&data.gods)$('#create').drafts=o.board?{[n]:o.board}:{}
  $('#create').customLimit=!!o.limit&&(o.limit!==REHEARSAL_LIMIT||o.seats?.some(s=>!['demo','human'].includes(s.model)))
  estimate()
 }
@@ -395,7 +397,7 @@ function estimate(){
  const n=Number(form.elements.count?.value||3),cfg=data.boards.find(b=>b.size===n)
  form.querySelectorAll('fieldset').forEach((e,i)=>e.hidden=e.disabled=i>=n)
  const used=data.models.filter(m=>Array.from(form.querySelectorAll('fieldset:not([disabled]) select[name^="m"]')).some(x=>x.value===m.label))
- $('#rules').textContent=cfg?cfg.gods.join('、')+' · '+cfg.win+' · 无警长'+(n>6?'。女巫不可自救，每晚至多一瓶药。猎人中毒不能开枪。':'')+(cfg.gods.includes('守卫')?'守救同人失效。':''):'三方各自为战。每人 3 点体力，突进、架盾或休整。'
+ $('#rules').textContent=cfg?(data.gods?refreshBoard(form,cfg):cfg.gods.join('、')+' · '+cfg.win):'三方各自为战。每人 3 点体力，突进、架盾或休整。'
  if(!form.customLimit)form.elements.limit.value=used.length?DEFAULT_LIMIT:REHEARSAL_LIMIT
  $('#estimate').textContent=used.length?'服务　'+used.map(m=>new URL(m.url).hostname).join('、')+'。多人局容易触及调用上限，请确认预算。':'无外部请求 · 离线演练最多 '+form.elements.limit.value+' 步'
 }
@@ -421,9 +423,9 @@ function act(){
   popup('选择行动',panel('act','<input type="hidden" name="step" value="'+t.step+'"><div class="row models">'+t.hand.map(v=>'<span class="badge">'+esc(v)+'</span>').join('')+'</div><p class="small">'+esc(t.label)+'</p>'+t.options.map((v,i)=>'<label class="move row"><input type="radio" required name="target" value="'+(i+1)+'">'+esc(v)+'</label>').join('')+submit('打出','primary wide')))
   return
  }
- if(room.mode==='wolf'&&['vote','revote'].includes(room.stage)){
+ if(room.mode==='wolf'&&['vote','revote','elect','reelect'].includes(room.stage)){
   const choices=t.targets.map(n=>`<label class="move row"><input type="radio" required name="target" value="${n}">${n?face(room.seats[n-1],30)+esc(author(n-1)):ic('x',18)+'弃票'}</label>`).join('')
-  popup(room.stage==='vote'?'放逐投票':'平票复投',panel('act',`<input type="hidden" name="step" value="${t.step}"><p class="small">票型将在本轮投票结束后公布。弃票不计入任何人的得票。</p><div class="ballot">${choices}</div>${submit('确认投票','primary wide')}`))
+  popup(room.stage.endsWith('elect')?room.phase:room.stage==='vote'?'放逐投票':'平票复投',panel('act',`<input type="hidden" name="step" value="${t.step}"><p class="small">票型将在本轮投票结束后公布。弃票不计入任何人的得票。</p><div class="ballot">${choices}</div>${submit('确认投票','primary wide')}`))
   return
  }
  const judge=room.stage==='judge'
@@ -431,6 +433,7 @@ function act(){
  const table=judge?[0,1].map(k=>`<h3>${k?'反方':'正方'}</h3>`+[40,30,20,10].map((max,i)=>`<div class="pair">${number(scores[i]+' / '+max,'s'+k+i,max,0,max)}${select('发言编号','r'+k+i,room.events.filter(e=>e.seat===k).map(e=>opt(e.id,'#'+e.id+' '+e.text.slice(0,18))).join(''))}</div>`).join('')).join(''):''
  popup(esc(author(t.seat)),panel('act',`<input type="hidden" name="step" value="${t.step}"><p>${esc(t.label)}</p>${table}
  ${t.targets.length?select('选择行动','target','<option value="">请选择</option>'+t.targets.map(n=>opt(n,t.choices?.[n]||author(n-1))).join('')).replace('<select ','<select required '):''}
+ ${Object.keys(t.blast||{}).length?select('白天行动','blast',opt('','正常发言')+Object.entries(t.blast).map(([k,v])=>opt(k,v)).join('')):''}
  <textarea name="text" aria-label="发言或说明" class="field" rows="4" maxlength="3000" ${t.targets.length?'placeholder="说明（可选）"':'required placeholder="填写发言或评分理由"'}></textarea>${submit('确认提交','primary wide')}`),judge)
 }
 function options(){
@@ -463,6 +466,12 @@ async function dispatch(key){
  case 'room':lobby=false;modal.close();roomId=arg;view='self';await sync(true);break
  case 'rooms':roomDirectory();break
  case 'search':popup('查找房间',input('搜索','query')+'<div id="results"></div>');$('input[name=query]').dispatchEvent(new Event('input',{bubbles:true}));$('input[name=query]').focus();break
+ case 'resetBoard':{
+  const f=$('#create')
+  f.elements.savedBoard.value=''
+  fillBoard(f,data.boards.find(b=>b.size===+f.elements.count.value))
+  estimate();break}
+ case 'saveBoard':await saveBoard();break
  case 'new':newRoom(i);break
  case 'again':newRoom(kind(room.mode),room.setup);break
  case 'catalog':await fetchModels();break
@@ -552,11 +561,16 @@ async function submitForm(form){
   const mode=f.get('mode')
   const seats=Array.from(form.querySelectorAll('fieldset:not([disabled])'),(_,i)=>seatValue(f,i))
   const setup={mode,seats,...(data.can_shuffle?{shuffle:f.has('shuffle')}:{}),title:f.get('title'),order:f.get('order')||'round',blind:f.has('blind'),rounds:+f.get('rounds')||1,limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output'),local:f.has('local')}
+  if(mode==='wolf'&&data.gods)setup.board=boardValues(form)
   await change('create',{...clubContext(),setup});break}
  case 'limit':await change('limit',{limit:+f.get('limit'),budget:+f.get('budget'),output:+f.get('output')});break
  case 'judge':await change('judge',{model:f.get('judge')});break
  case 'share':await change('share',{ip:f.get('ip')});await share();break
  case 'act':{
+  if(f.get('blast')){
+   if(confirm('确认自爆并立即结束白天讨论？'))await change('act',{value:{blast:+f.get('blast')},step:+f.get('step')})
+   break
+  }
   const value={text:f.get('text')||''}
   if(f.has('target'))value.target=+f.get('target')
   const table=a=>[0,1].map(k=>[0,1,2,3].map(i=>+f.get(a+k+i)))
@@ -565,7 +579,7 @@ async function submitForm(form){
  }
 }
 async function run(job){
- if(sending)return
+ if(sending)return note('正在处理上一次操作，请稍后再试')
  sending=true
  try{await job()}catch(e){problem(e.message)}finally{sending=false}
 }
@@ -578,7 +592,11 @@ document.addEventListener('submit',e=>{e.preventDefault();run(()=>submitForm(e.t
 document.addEventListener('input',e=>{
  const t=e.target
  if(t.closest('.composer')&&t.tagName==='TEXTAREA'){draft=t.value;if(e.data==='@'&&!e.isComposing)dispatch('at')}
+ if(t.name==='blast')t.form.elements.text.required=!t.value
  if(t.closest('#create')){
+  if(t.name==='quickBoard'&&t.value)fillBoard(t.form,quickBoards()[t.value])
+  if(t.name==='savedBoard'&&t.value)fillBoard(t.form,data.club.boards[t.value])
+  else if(t.form.elements.savedBoard&&t.name!=='boardTitle')t.form.elements.savedBoard.value=''
   if(t.name==='limit')t.form.customLimit=true
   estimate()
  }

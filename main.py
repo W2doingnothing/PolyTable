@@ -95,7 +95,7 @@ def main():
                         win.evaluate_js("document.querySelector('.choice').click()")
                         win.evaluate_js("document.querySelector('#create button[type=submit]').click()")
                         started=True
-                    elif started and win.evaluate_js("Boolean(document.querySelector('.theatre .seats9'))"):
+                    elif started and win.evaluate_js("Boolean(document.querySelector('.theatre .seats12'))"):
                         ok.append(True)
                         return
             finally:

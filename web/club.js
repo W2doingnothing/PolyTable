@@ -32,7 +32,7 @@ function art(wide=false,flags=false){
 }
 const covers=[art(),art(false,true)]
 
-const REHEARSAL_LIMIT=500, DEFAULT_LIMIT=60, DEFAULT_SEATS=9
+const REHEARSAL_LIMIT=500, DEFAULT_LIMIT=60, DEFAULT_SEATS=12
 const sampleCrew=['阿橘','墨墨','小北','团子','栗子','小满','松子','星河','南风','沐雨','青禾','阿澈','十七','云桥','初一','长夏','山雀','知秋']
 const logoImage=(key='A',size=34)=>`<img width="${size}" height="${size}" src="/logo-${key}.svg" alt="">`
 const clubContext=()=>({club:data.club.id,revision:data.club.revision})
@@ -111,7 +111,7 @@ function lobbyView(){
  return `<main class="lobby scroll"><div class="lobbyBox">
  <div class="spread clubHead"><div class="fill"><div class="overline">${ic('orbit',15)} 房间大厅</div><h1 class="cut">${esc(g.name)}</h1></div>${bt('clubs','切换房间'+ic('down'),'btn outline')+bt('newClub',ic('plus')+'新房间','btn outline')}</div>
  <div class="clubGrid"><div class="mainCol"><section class="poster">${covers[Number(rival)]}
- <div class="overline">${ic(icons[mode])} ${active?'本房对局 · 进行中':'推荐玩法 · 9 人预女猎'}</div>
+ <div class="overline">${ic(icons[mode])} ${active?'本房对局 · 进行中':'推荐玩法 · 12 人预女猎白'}</div>
  <h2>${names[mode]}</h2><p class="cut">${active?esc(active.title):'6–18 人 · 随机身份 · 真人与 AI 同桌'}</p>
  <div class="row">${start}${bt('rooms',ic('clock')+'对局记录','btn glass')}</div></section>
  <div class="spread crewHead"><h2>${crew.length?'房间角色':'演练阵容'} <small>${crew.length?crew.length+' 位':'示例'}</small></h2>${textbtn('characters','people','管理角色')}</div>

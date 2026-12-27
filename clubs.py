@@ -11,6 +11,7 @@ import characters
 import engine
 import providers
 import portraits
+import werewolf
 from engine import check
 
 DATABASE = "polytable.sqlite"
@@ -145,6 +146,18 @@ class Directory:
             write_club(self.db, group)
         self.items[group["id"]] = group
 
+    def save_board(self,command):
+        group=deepcopy(self.items[command["club"]])
+        check(command["revision"]==group["revision"],"房间已变化，请重新打开")
+        name=command["name"].strip()
+        boards=group.setdefault("boards",{})
+        check(0<len(name)<=32 and name not in boards and len(boards)<40,"请换一个板型名称或检查数量上限")
+        raw=command.get("board")
+        check(isinstance(raw,dict),"缺少板型")
+        boards[name]=werewolf.board(raw.get("size"),raw)
+        self.save(group)
+        return {}
+
     def add_portrait(self, command):
         group = deepcopy(self.items[command["club"]])
         check(command["revision"] == group["revision"], "房间资料已变化，请重新打开")
@@ -198,6 +211,8 @@ class Directory:
               "本房已有未结束对局，请先续局或结束")
         cfg = dict(command["setup"], memory="arena")
         check(cfg["mode"] in ("wolf", "clash"), "仅支持桌游")
+        board = cfg.pop("board", None)
+        check(not board or cfg["mode"]=="wolf","仅狼人杀可指定板型")
         shuffle = cfg.pop("shuffle", False)
         check(type(shuffle) is bool, "请选择排座方式")
         cfg = engine.Setup.model_validate(cfg).model_dump()
@@ -213,7 +228,7 @@ class Directory:
                              if r.get("club") == g["id"]), [])
             order = seat_order(cfg["seats"], previous)
             cfg["seats"] = [cfg["seats"][j] for j in order]
-        match = engine.create(cfg, portrait_ids={p["id"] for p in portraits.catalog(self.db, g["id"])})
+        match = engine.create(cfg, board=board, portrait_ids={p["id"] for p in portraits.catalog(self.db, g["id"])})
         match["shuffle"] = shuffle
         # Seat assignment never rewrites the user's roster order.
         for _, p in sorted(zip(order, match["seats"])):

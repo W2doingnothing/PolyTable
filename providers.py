@@ -196,6 +196,11 @@ async def request(m, messages, maximum, key=None, diagnostic=None):
 
 
 def decode(r, text):
+    if r["stage"]=="day" and text.lstrip().startswith("{") and '"blast"' in text:
+        try:
+            return json.loads(text)
+        except ValueError:
+            raise ValueError("自爆行动格式错误") from None
     if r["stage"]=="judge" or nomination(r,r["queue"][0]):
         try:
             return json.loads(text[text.index("{"):text.rindex("}")+1])

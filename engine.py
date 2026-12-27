@@ -44,7 +44,7 @@ GOALS = ["独立陈述立场与理由", "针对对方论点提出一个具体问
 RUBRIC = [40, 30, 20, 10]
 
 
-def create(data, *, portrait_ids=()):
+def create(data, *, portrait_ids=(), board=None):
     cfg = Setup.model_validate(data).model_dump()
     seats, mode = cfg["seats"], cfg["mode"]
     check(len(set(s["name"] for s in seats)) == len(seats), "成员不能重名")
@@ -72,7 +72,7 @@ def create(data, *, portrait_ids=()):
         clash.start(r)
         add(r,-1,clash.RULES)
     if mode == "wolf":
-        werewolf.start(r)
+        werewolf.start(r,board)
     return r
 
 
@@ -166,6 +166,8 @@ def prompt(r,memories=()):
         goal += ' 仅输出 JSON。依次为两方四项分数，满分依次为 40、30、20、10。refs 对应每项一个发言编号。格式 {"scores":[[30,25,18,8],[31,24,16,7]],"refs":[[1,5,1,7],[2,6,2,8]],"text":"理由"}'
     else:
         goal += " 只给出可公开的发言正文，允许简短回答，不要输出思维过程或空白。不超过 300 字。"
+    if r["mode"]=="wolf" and (blast:=werewolf.blast_options(r,i)):
+        goal+=' 如选择自爆，仅输出 {"blast":0} 或可选带人编号。选项'+json.dumps(blast,ensure_ascii=False)
     roster = "、".join(label(n) for n in r["alive"]) if r["mode"]!="debate" else "正方、反方"
     text = f"题目：{r['title']}\n在场：{roster}\n" + "\n".join(lines) + "\n"+phase(r)+"。"+goal
     return [{"role":"system","content":sys},{"role":"user","content":text}]
@@ -176,6 +178,10 @@ def validate(r, action):
     text = action.get("text","")
     check(isinstance(text,str) and len(text)<=6000, "发言超过上限")
     stage, i = r["stage"], r["queue"][0]
+    if "blast" in action:
+        check(r["mode"]=="wolf" and set(action)=={"blast"} and type(action["blast"]) is int
+              and action["blast"] in werewolf.blast_options(r,i),"当前无法这样自爆")
+        return ""
     candidates = nomination(r, i)
     if candidates:
         check(type(action.get("target")) is int and action["target"] in candidates, "目标不合法")
@@ -265,7 +271,7 @@ def public_room(r, access, view="self"):
     private = r["stage"] in werewolf.PRIVATE
     cards = []
     for j,s in enumerate(r["seats"]):
-        can = god or seat==j or j==r.get("exposed") or (seat>=0 and roles and roles[seat]==roles[j]=="狼人")
+        can = god or seat==j or j==r.get("exposed") or (seat>=0 and roles and roles[seat] in werewolf.PACK and roles[j] in werewolf.PACK)
         cards.append(dict(name=s["name"],avatar=s["avatar"],alive=j in r["alive"],demo=s["model"]=="demo",
                           intro=s["intro"],role=roles[j] if roles and can else "",human=j==human))
         if r["mode"]=="clash":
@@ -275,6 +281,8 @@ def public_room(r, access, view="self"):
                    reveal=reveal,god=god,replay=replay, result=r["result"],
                    next=acting if not private or god or acting==seat else -1,
                    mayChat=access!="watch" and r["mode"]=="chat" and r["stage"]=="chat")
+    if r["mode"]=="wolf":
+        payload.update(board=r["board"],sheriff=r.get("sheriff"),rules=werewolf.rules(r))
     if r["mode"]=="debate":
         choices=r.get("support",{})
         payload.update(support=[list(choices.values()).count(k) for k in (0,1)],myVote=choices.get(access,-1))
@@ -285,6 +293,8 @@ def public_room(r, access, view="self"):
         payload["task"]=dict(seat=acting,targets=nomination(r,acting),label=instruction(r),step=r["step"])
         if r["mode"]=="wolf":
             payload["task"]["choices"]=werewolf.options(r)
+            if acting==seat or god:
+                payload["task"]["blast"]=werewolf.blast_options(r,acting)
         if r["mode"]=="clash":
             if seat>=0 and acting!=seat:
                 del payload["task"]
@@ -306,4 +316,6 @@ def public_room(r, access, view="self"):
                 payload["shot_timing"]={k:shot[k] for k in fields if k in shot}
         if "shuffle" in r:
             payload["setup"]["shuffle"]=r["shuffle"]
+            if roles:
+                payload["setup"]["board"]=r["board"]
     return payload
