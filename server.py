@@ -23,6 +23,7 @@ import billing
 import ledger
 import sharing
 import growth
+import debrief
 import activities
 import ballots
 import werewolf
@@ -91,6 +92,7 @@ class Talk:
         self.workers={}
         self.plans={}
         self.finish_after=set()
+        self.review_jobs=set()
         self.inflight={}
         self.capacity_changed=asyncio.Event()
         self.active=None
@@ -453,7 +455,7 @@ class Talk:
                 and not self.db.execute("SELECT 1 FROM imported WHERE ref=?", (ref,)).fetchone()):
             providers.credential(ref,"")
 
-    async def auxiliary(self,key,model,messages,purpose,secret=None,maximum=512):
+    async def auxiliary(self,key,model,messages,purpose,secret=None,maximum=512,review=None):
         # Like a turn, reserve synchronously and keep failed calls on the ledger.
         key=self.directory.select(key)["id"]
         while not ledger.capacity(self.db,model,self.inflight):
@@ -465,6 +467,13 @@ class Talk:
         cap=min(maximum,model.get("output_limit",maximum))
         job=dict(id="aux-"+secrets.token_hex(12),club=key,mode="房务",budget=0,
                  tokens=0,cost=0,output=cap)
+        if review:
+            source,limit=review
+            check(source in self.rooms and self.rooms[source].get("club")==key,"复盘来源已变化")
+            job["id"]="aux-"+source+"-"+secrets.token_hex(12)
+            spent=ledger.review_total(self.db,source)
+            check(not limit or spent is not None,"本局复盘存在未知费用")
+            job.update(budget=limit,cost=spent or 0)
         blocked=billing.prepare(job,record,model,messages) or ledger.preflight(self.db,job,record)
         check(not blocked,blocked)
         check(not model.get("context_limit") or record["prompt_bytes"]+cap<=model["context_limit"],
@@ -643,6 +652,8 @@ class Talk:
                      sharing.player(access) and a=="act" or
                      access=="director" and a in ("pause","step","auto","act","directorBind"))
             check(allowed and d.get("id") and d["id"]==self.share.get("room"),"没有操作权限")
+        if a=="debrief":
+            return await debrief.command(self,d)
         if a=="directorBind":
             check(access=="director","请使用房主交接入口")
         if a in activities.ACTIONS:

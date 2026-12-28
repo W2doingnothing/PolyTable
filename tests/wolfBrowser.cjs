@@ -5,8 +5,8 @@ const {once}=require('node:events')
 
 module.exports=async (browser,root)=>{
  const results=[]
- for(const width of [320,390]){
-  const proc=spawn(path.join(root,'.venv/Scripts/python.exe'),['tests/wolf_fixture.py'],
+ for(const width of [320,390,360]){
+  const proc=spawn(path.join(root,'.venv/Scripts/python.exe'),['tests/wolf_fixture.py',width===360?'review':'ballot'],
    {cwd:root,windowsHide:true,stdio:['pipe','pipe','inherit']})
   const p=await browser.newPage({hasTouch:true,viewport:{width,height:width===320?640:844}})
   const errors=[]
@@ -18,6 +18,25 @@ module.exports=async (browser,root)=>{
    await p.goto(url)
    await p.tap('[data-act=table]')
    await p.waitForSelector('.seats18')
+   if(width===360){
+    p.on('dialog',d=>d.accept())
+    await p.tap('[data-act=log]')
+    await p.tap('dialog [data-act=recap]')
+    await p.tap('dialog [data-act=debrief]')
+    await p.tap('#reviewSettings >> xpath=../summary')
+    await p.fill('#reviewSettings [name=budget]','1')
+    await p.tap('#reviewSettings button')
+    await p.waitForFunction(()=>!sending&&modal.innerText.includes('1.000000'))
+    await p.tap('[data-act="review:global"]')
+    await p.waitForSelector('[data-act="review:undo"]')
+    assert.match(await p.innerText('dialog'),/演练摘录/)
+    await p.getByText(/证据 #/).first().tap()
+    await p.getByText('回到原场景').first().tap()
+    await p.waitForFunction(()=>cursor!==null&&!modal.open)
+    assert.match(await p.evaluate(()=>lines().at(-1).text),/公开发言/)
+    assert.deepEqual(errors,[])
+    continue
+   }
    await p.evaluate(w=>wolf.speed(w===320?'off':'normal'),width)
    assert.equal(await p.evaluate(()=>room.events.some(e=>e.cue?.kind==='votes')),false)
    await p.tap('[data-act=act]')

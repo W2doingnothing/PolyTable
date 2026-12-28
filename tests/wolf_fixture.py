@@ -32,6 +32,10 @@ async def serve(folder):
         for i in range(17):
             app.commit_turn(r,{"target":18 if i<15 else 0})
         assert r["queue"]==[16] and len(r["pending"])==17
+        if "review" in sys.argv:
+            r.update(winners=[0],pending={})
+            engine.finish(r,"狼人胜利","合成结局")
+            app.persist(r)
     finally:
         await app.shutdown()
     stop=threading.Event()

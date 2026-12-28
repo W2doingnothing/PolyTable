@@ -67,9 +67,20 @@ def save(db,r,pos,entry):
                (r["id"],pos,r.get("club",""),day,json.dumps(detail,ensure_ascii=False)))
 
 
+def review_total(db,match):
+    total=decimal(0)
+    for raw, in db.execute("SELECT detail FROM charges WHERE match GLOB ?",("aux-"+match+"-*",)):
+        item=json.loads(raw)
+        value=item.get("cost",item.get("reserve") if item["status"]=="未完成" else None)
+        if value is None:
+            return None
+        total+=decimal(value)
+    return float(total)
+
+
 def detach(db,match):
     # Keep only accounting amounts and the budget bucket. Drop names and match identifiers.
-    for rowid,raw in db.execute("SELECT rowid,detail FROM charges WHERE match=?",(match,)).fetchall():
+    for rowid,raw in db.execute("SELECT rowid,detail FROM charges WHERE match=? OR match GLOB ?",(match,"aux-"+match+"-*")).fetchall():
         d=json.loads(raw)
         summary={k:d[k] for k in ("cost","usd","reserve","status") if k in d}
         db.execute("UPDATE charges SET match=NULL,detail=? WHERE rowid=?",(json.dumps(summary),rowid))

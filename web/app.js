@@ -558,6 +558,8 @@ async function dispatch(key){
  case 'jump':wolfHistory.jump(i);break
  case 'majorBack':wolfHistory.previous();break
  case 'voter':wolfHistory.locate(...arg.split(',').map(Number));break
+ case 'debrief':await debrief.open();break
+ case 'review':await debrief.run(arg);break
  case 'recap':wolfHistory.recap();break
  case 'log':if(room.mode==='wolf'){wolfHistory.mobile();break}popup('发言记录',transcript());modal.scrollTop=modal.scrollHeight;break
  case 'person':{
@@ -643,6 +645,7 @@ async function submitForm(form){
  case 'program':case 'post':case 'organizer':await submitActivity(form,f);break
  case 'profile':case 'memoryNote':await saveJournal(form,f);break
  case 'disclosure':await change('disclosure',{...clubContext(),policy:{models:f.get('visibility'),ask:f.has('ask'),tell:f.has('tell')}});note('设置将从下局生效');break
+ case 'reviewSettings':await debrief.run('settings');break
  case 'newClub':await openClub((await action('newClub',{name:f.get('name')})).club);break
  case 'character':await action('member',{...clubContext(),active:f.has('active'),seat:seatValue(f,'')});await sync();characterLibrary();break
  case 'directorBind':await change('directorBind',{seat:+f.get('seat'),step:+f.get('step'),revision:+f.get('revision'),scope:f.get('scope'),key:f.get('key')});break

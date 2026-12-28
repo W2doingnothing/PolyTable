@@ -91,6 +91,7 @@ const wolfHistory=(()=>{
   const events=lines().filter(isMajor)
   const reason=events.at(-1)?.cue.reason
   popup('本局复盘','<h2 class="gold">'+esc(room.result)+'</h2><p>'+esc(reason||room.rules)+'</p>'+
+   (host()&&room.replay?bt('debrief','AI 复盘','btn primary'):'')+
    '<p class="small">按公布顺序排列，点记录可回看当时的牌桌。</p>'+
    events.map(e=>bt('jump:'+e.id,esc(e.phase)+' · '+esc(e.cue.kind==='votes'?'查看本轮票型':e.text),'who recapRow')).join(''))
  }
