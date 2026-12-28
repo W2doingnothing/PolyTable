@@ -23,3 +23,22 @@
 .wolfRing.speech{outline:2px solid var(--accent)}
 .identityFace:not(:empty){color:var(--accent);font-weight:bold}
 @container (max-width:590px){.many .quote .wolfOrder{display:none}}
+.wolfTable .log{position:relative;min-width:0}
+.wolfTable .loghead{padding:12px var(--gap)}
+.wolfTools{padding:8px var(--gap);border-bottom:1px solid var(--line);background:var(--paper)}
+.wolfTools .row{gap:4px}
+.wolfTools .row+.row{margin-top:6px}
+.wolfTools .textbtn{font-size:12px;padding:6px}
+.wolfTools [aria-pressed=true],.wolfItem>.textbtn{color:var(--accent);background:var(--tint)}
+.wolfTools select{flex:1;min-width:0;background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:6px;font-size:12px}
+.wolfTools select:focus-visible{outline:2px solid var(--accent)}
+.wolfItem{margin-block:12px}
+.wolfItem>.textbtn{margin-bottom:8px}
+.wolfItem .tally .textbtn{color:var(--accent);text-decoration:underline}
+.wolfItems{max-height:60dvh;overflow:auto}
+.unreadWolf{position:absolute;bottom:12px;right:var(--gap)}
+.unreadWolf[hidden]{display:none}
+.wolfFlag{position:absolute;right:-4px;top:-4px;background:var(--accent);color:var(--on);border-radius:50%;min-width:18px;font-size:12px;font-weight:700}
+.recapRow{white-space:normal;overflow-wrap:anywhere;text-align:left}
+dialog .wolfTools{padding:6px 0}
+@media(max-width:390px){.wolfTools .textbtn{padding:4px;font-size:11px}}

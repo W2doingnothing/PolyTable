@@ -31,7 +31,7 @@ function problem(message){
  else note(message)
 }
 function login(message=''){
- wolf.reset()
+ wolfHistory.reset();wolf.reset()
  document.body.classList.remove('clean');clearInterval(hunterTimer);clearPortraits();modal.close();sessionStorage.removeItem(tokenKey)
  data={};room=null;clubId='';lobby=false;draft='';roomId='';rev=-1;cursor=null;view='self'
  document.body.dataset.v=0
@@ -130,6 +130,7 @@ function author(i){
  return (games.includes(kind(room.mode))?(i+1)+' 号 · ':room.mode==='debate'?['正方 · ','反方 · ','裁判 · '][i]:'')+s.name
 }
 function modelTag(i,credit){
+ if(wolfHistory.active()&&!credit)return ''
  if(i<0)return ''
  const s=room.seats[i],id=roomModels()[i],m=members[s.avatar]||members[i%members.length]
  const label=credit?bindingLabel(credit):s.human?'真人':s.demo?'演练':s.display||id||'AI'
@@ -157,7 +158,7 @@ function historyBar(){
  return `<div class="row history">${tool('prev','prev','上一条')}<input aria-label="回放进度" type="range" min="1" max="${n}" value="${cursor??n}">${tool('next','next','下一条')}${bt('live',cursor===null?'最新':cursor+' / '+n,'textbtn','返回最新')}</div>`
 }
 function play(){
- if(cursor!==null)return bt('live',ic('arrow')+'返回最新','btn primary')
+ if(cursor!==null)return bt('live',ic('arrow')+(room.task?'返回行动':'返回最新'),'btn primary')
  if(room.result)return host()&&games.includes(kind(room.mode))?bt('again',ic('reset')+'再来一局','btn outline'):''
  if(room.task&&(!room.error||data.access==='director'))return bt('act',ic('hand')+'轮到你了','btn primary')
  if(room.waiting_player)return '<span class="small">等待真人行动</span>'
@@ -192,7 +193,7 @@ function meter(){
  return '<p class="small">'+values.join(' · ')+'</p>'+timing(room.timing)+timing(room.shot_timing)
 }
 function details(){
- return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div>${data.expenses?'<p class="small">本局调用 '+data.expenses.calls+' 次 · 已知 ¥'+data.expenses.cost.toFixed(6)+(data.expenses.unknown?' · 有待核对金额':'')+'</p>':''}${room.intervened?'<p class="small">本局有人工接管记录</p>':''}${room.hand?'<p>我的手牌 · '+room.hand.map(esc).join('、')+'</p>':''}${room.hands?room.hands.map((h,i)=>'<p>'+(i+1)+' 号 · '+h.map(esc).join('、')+'</p>').join(''):''}${room.rules?'<details><summary>本局规则</summary><p class="small">'+esc(room.rules)+'</p></details>':''}<div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${s.role||''} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
+ return `<div class="spread"><h2 class="row">房间成员 <span class="count">${room.seats.length}</span></h2>${room.reveal?textbtn('view','eye',room.god?'全知视角':'切换视角'):''}</div>${data.expenses?'<p class="small">本局调用 '+data.expenses.calls+' 次 · 已知 ¥'+data.expenses.cost.toFixed(6)+(data.expenses.unknown?' · 有待核对金额':'')+'</p>':''}${room.intervened?'<p class="small">本局有人工接管记录</p>':''}${room.hand?'<p>我的手牌 · '+room.hand.map(esc).join('、')+'</p>':''}${room.hands?room.hands.map((h,i)=>'<p>'+(i+1)+' 号 · '+h.map(esc).join('、')+'</p>').join(''):''}${room.rules?'<details><summary>本局规则</summary><p class="small">'+esc(room.rules)+'</p></details>':''}<div class="people">${room.seats.map((s,i)=>bt('person:'+i,face(s,38)+`<span class="fill"><b class="cut">${esc(author(i))}</b>${modelTag(i)}</span><span class="role">${esc(wolfHistory.role(i)||'')} ${!(cursor===null?s.alive:lines().at(-1)?.alive?.includes(i))?'已出局':cursor===null&&room.next===i?'下一位':''}</span>`,'who')).join('')}</div>
  <div class="rule"></div><div class="controls"><div class="spread"><h2>${esc(cursor===null&&!room.result?room.phase:status())}</h2>${host()&&!room.result?tool('options','settings','房间设置'):''}</div>${errorBox()}${play()}${historyBar()}${textbtn('export','note','导出当前记录')}</div>
  ${host()?`<div class="footstats"><div class="cost spread"><div><small>调用 · ${room.tokens.toLocaleString()} tokens</small><strong>${room.calls} / ${room.limit}</strong></div><div><small>已知费用</small><strong>${'¥ '+room.cost.toFixed(6)+(room.unknown?' + 待核对':'')}</strong></div></div>${meter()}</div>`:''}`
 }
@@ -219,6 +220,7 @@ function compare(){
  <div class="bfoot"><div class="wrap spread">${historyBar()||'<span></span>'}${play()}${room.mayChat?textbtn('write','chat','插话'):textbtn('details','settings','控制')}</div>${errorBox()}</div></main>`
 }
 function seatModel(i){
+ if(wolfHistory.active())return wolfHistory.model(i)
  if(!host())return room.seats[i].display?'<small class="seatModel cut">'+esc(room.seats[i].display)+'</small>':''
  const label=roomModels()[i],model=data.models.find(m=>m.label===label)
  const full=model?.model||bindingLabel(label)
@@ -227,16 +229,16 @@ function seatModel(i){
 }
 function stage(){
  const positions={2:[[7,50],[93,50]],3:[[10,25],[90,25],[50,100]],4:[[17,13],[83,13],[83,87],[17,87]],5:[[50,0],[95,35],[82,87],[18,87],[5,35]],6:[[50,0],[94,28],[94,72],[50,100],[6,72],[6,28]]}
- const n=room.seats.length,e=lines().at(-1)
+ const n=room.seats.length,e=lines().at(-1),badge=wolfHistory.badge()
  const seats=room.seats.map((s,i)=>{
   const [x,y]=positions[n]?.[i]||position(n,i)
   const alive=cursor===null?s.alive:e?.alive?.includes(i)
-  return `<div class="seat ${e?.seat===i?'active':''} ${room.mode==='wolf'&&cursor===null&&room.next===i?'nextSeat':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${room.my_seat===i?'我 · ':''}${room.sheriff===i&&cursor===null?'<span class="sheriffMark">警长</span> ':''}${room.mode==='wolf'?wolf.label(s,alive):(alive?esc(s.name):'出局')+(s.role?' · '+s.role:'')}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
+  return `<div class="seat ${e?.seat===i?'active':''} ${room.mode==='wolf'&&cursor===null&&room.next===i?'nextSeat':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>'+wolfHistory.flag(i),'',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${room.my_seat===i?'我 · ':''}${badge===i?'<span class="sheriffMark">警长</span> ':''}${room.mode==='wolf'?wolf.label(s,alive,i):(alive?esc(s.name):'出局')+(s.role?' · '+s.role:'')}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
  }).join('')
  return `<main class="scene c ${room.mode==='wolf'?'wolfTable':''}"><section class="theatre"><div class="night">${night}</div><div class="stagebar spread"><div class="fill"><div class="row">${switcher()}</div><h1>${esc(room.title)}</h1></div>${bt('log',ic('list')+'记录','btn glass')}</div>
  <div class="orbitspace"><div class="orbit ${n===6?'six':''} seats${n} ${n>6?'many':''}" style="--rows:${Math.ceil(n/2)}">${seats}<div class="quote ${data.running?'playing':''}"><div class="wave">${[6,12,9,18,12,21,15,8,14,10,5].map((h,j)=>`<i style="--h:${h}px;--d:-${j*.23}s"></i>`).join('')}</div><b class="gold">${room.error&&cursor===null?'行动已暂停':e?esc(author(e.seat)):'准备就绪'}</b>${room.error&&cursor===null?errorBox():'<p>'+esc(wolf.text(e)||'开始后将在这里显示发言')+'</p>'}<span class="small">${esc(status())}</span>${room.mode==='wolf'?wolf.order():''}</div></div></div>
  <div class="deck center">${!room.task?tool('clean','eye','纯净观战'):''}${tool('prev','prev','上一条')}${play()}${tool('next','next','下一条')}${room.mayChat?textbtn('write','chat','插话'):tool('details','settings','控制')}</div></section>
- <button type="button" class="btn glass returnControls" data-act="clean">退出纯净观战</button><aside class="log"><div class="spread loghead"><h2>发言记录</h2>${textbtn('details','people','成员与控制')}</div>${errorBox()}<div class="scroll stream">${transcript()}</div>${room.mayChat?composer():''}</aside></main>`
+ <button type="button" class="btn glass returnControls" data-act="clean">退出纯净观战</button><aside class="log"><div class="spread loghead"><h2>发言记录</h2>${textbtn('details','people','成员与控制')}</div>${room.mode==='wolf'?wolfHistory.tools():''}${cursor===null?errorBox():''}<div class="scroll stream" data-count="${room.events.length}">${room.mode==='wolf'?wolfHistory.body():transcript()}</div>${room.mode==='wolf'?'<button type="button" hidden data-act="latestWolf" class="unreadWolf btn primary"></button>':''}${room.mayChat?composer():''}</aside></main>`
 }
 let hunterTimer
 function showHunterWait(){
@@ -252,6 +254,7 @@ function showHunterWait(){
 }
 const FOLLOW_TOLERANCE_PX=2
 function render(fresh=false){
+ wolfHistory.enter()
  if(!room||lobby||room.task||room.error)document.body.classList.remove('clean')
  const old=$('.stream,.sheet'),focus=document.activeElement
  const name=focus?.dataset?.act,selection=focus?.selectionStart,typing=focus?.tagName==='TEXTAREA'&&!modal.open
@@ -264,6 +267,12 @@ function render(fresh=false){
  wolf.sync(fresh)
  const el=$('.stream,.sheet')
  if(el)el.scrollTop=fresh?(layout===1?0:el.scrollHeight):bottom?el.scrollHeight:top
+ if(room?.mode==='wolf'&&el){
+  wolfHistory.count(Number(old?.dataset.count||0),fresh||bottom)
+  el.addEventListener('scroll',()=>{
+   if(el.scrollTop+el.clientHeight>=el.scrollHeight-FOLLOW_TOLERANCE_PX)wolfHistory.count(0,true)
+  })
+ }
  if(typing&&$('main textarea')){const t=$('main textarea');t.focus();t.setSelectionRange(selection,selection)}
  else if(name&&!modal.open)app.querySelector('[data-act="'+CSS.escape(name)+'"]')?.focus({preventScroll:true})
 }
@@ -534,9 +543,19 @@ async function dispatch(key){
  case 'details':popup('成员与控制',details());break
  case 'view':popup('选择视角',bt('as:self','公开','btn outline wide')+bt('as:all','全知','btn outline wide')+(room.replay?room.seats.map((s,j)=>bt('as:'+j,esc(author(j)),'btn outline wide')).join(''):''));break
  case 'as':wolf.reset();view=arg;modal.close();cursor=null;await sync(true);break
- case 'log':popup('发言记录',transcript());modal.scrollTop=modal.scrollHeight;break
+ case 'wolfTab':wolfHistory.set('tab',arg);break
+ case 'latestWolf':wolfHistory.jump(room.events.length);break
+ case 'jump':wolfHistory.jump(i);break
+ case 'majorBack':wolfHistory.previous();break
+ case 'voter':wolfHistory.locate(...arg.split(',').map(Number));break
+ case 'recap':wolfHistory.recap();break
+ case 'log':if(room.mode==='wolf'){wolfHistory.mobile();break}popup('发言记录',transcript());modal.scrollTop=modal.scrollHeight;break
  case 'person':{
   const s=room.seats[i]
+  if(wolfHistory.active()){
+   popup('回看 · 成员资料',face(s,56)+'<b>'+esc(author(i))+'</b> '+wolfHistory.model(i)+'<p>'+esc(wolfHistory.role(i)||'')+'</p>'+lines().filter(e=>e.seat===i).map(message).join(''))
+   break
+  }
   const model=data.models?.find(m=>m.label===roomModels()[i])
   const delegated=data.access==='director'&&data.options.length&&!s.human&&!room.result&&!data.running?
    panel('directorBind','<input type="hidden" name="seat" value="'+i+'"><input type="hidden" name="revision" value="'+data.handoff_revision+'"><input type="hidden" name="step" value="'+room.step+'">'+
@@ -545,7 +564,7 @@ async function dispatch(key){
    '<p class="small">将向所选模型发送本席资料、获准记录和备忘。可能产生费用。</p>'+submit('确认交接')):''
   const identity=model?'<p class="small modelId">当前模型　'+esc(model.model)+'</p>':''
   const cancel=host()&&!room.result&&room.temporary?.includes(String(i))?bt('restoreBind:'+i,'撤销本步临时交接','btn outline wide'):''
-  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div>${delegated}${identity}${cancel}<p class="identityFace">${esc(s.role||'')}</p><p>${esc(s.intro||'')}</p><p>${esc(room.setup?.seats[i].persona||'')}</p>${host()&&!s.human&&!room.result?panel('bind','<input name="current" type="hidden" value="'+esc(roomModels()[i])+'"><input name="seat" type="hidden" value="'+i+'">'+select('交接模型','model',modelOptions(roomModels()[i],false))+select('生效范围','scope',opt('match','仅本局')+opt('once','仅该角色下一步')+opt('default','本局及以后'))+'<p class="small">新模型将收到该角色的资料、可见的对局记录和个人往绩。本局调用上限仍为 '+room.limit+' 次，使用付费模型前请核对预算。</p>'+submit('更换模型')):''}${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
+  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div>${delegated}${identity}${cancel}${wolfHistory.personal(i)}<p class="identityFace">${esc(s.role||'')}</p><p>${esc(s.intro||'')}</p><p>${esc(room.setup?.seats[i].persona||'')}</p>${host()&&!s.human&&!room.result?panel('bind','<input name="current" type="hidden" value="'+esc(roomModels()[i])+'"><input name="seat" type="hidden" value="'+i+'">'+select('交接模型','model',modelOptions(roomModels()[i],false))+select('生效范围','scope',opt('match','仅本局')+opt('once','仅该角色下一步')+opt('default','本局及以后'))+'<p class="small">新模型将收到该角色的资料、可见的对局记录和个人往绩。本局调用上限仍为 '+room.limit+' 次，使用付费模型前请核对预算。</p>'+submit('更换模型')):''}${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
  case 'write':write();break
  case 'at':popup('点名',room.seats.map((s,j)=>bt('mention:'+j,face(s,30)+esc(s.name),'who')).join(''));break
  case 'mention':write('@'+room.seats[i].name+' ');break

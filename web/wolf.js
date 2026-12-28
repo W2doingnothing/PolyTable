@@ -25,17 +25,19 @@ const wolf=(()=>{
   const seats=room.speakers.map(i=>i+1).join(' → ')
   return '<small class="wolfOrder cut" title="'+esc(seats)+'">待发言 · '+seats+'</small>'
  }
- function label(s,alive){
-  if(room.my_seat!=null&&!room.god&&!room.replay&&room.seats[room.my_seat]===s&&!room.events.some(e=>e.cue?.kind==='reveal'&&e.cue.targets.includes(room.my_seat)))return esc(s.name)+(alive?'':' · 出局')+' · 查看身份'
-  return esc(s.name)+(alive?'':' · 出局')+(s.role?' · '+esc(s.role):'')+
-   (alive&&s.role==='白痴'&&room.events.some(e=>e.cue?.kind==='reveal')?' · 无票':'')
+ function label(s,alive,i){
+  const role=wolfHistory.role(i)
+  if(room.my_seat!=null&&!room.god&&!room.replay&&room.seats[room.my_seat]===s&&!wolfHistory.revealed(i))return esc(s.name)+(alive?'':' · 出局')+' · 查看身份'
+  return esc(s.name)+(alive?'':' · 出局')+(role?' · '+esc(role):'')+
+   (alive&&wolfHistory.revealed(i)?' · 无票':'')
  }
- function tally(e,compact=false){
+ function tally(e,compact=false,links=false){
   const groups=new Map()
   for(const [v,target,weight] of e.cue.votes){
    const group=groups.get(target)||{total:0,voters:[]}
    group.total+=weight
-   group.voters.push((v+1)+(weight===3?' ×1.5':''))
+   const label=(v+1)+' 号'+(weight===3?' ×1.5':'')
+   group.voters.push(links?bt('voter:'+e.id+','+v,label,'textbtn'):label)
    groups.set(target,group)
   }
   const sorted=[...groups].sort((a,b)=>b[1].total-a[1].total||a[0]-b[0])
@@ -45,7 +47,7 @@ const wolf=(()=>{
    '<div class="tallyRow"><div class="spread"><b>'+(target<0?'弃票':(target+1)+' 号')+'</b><strong>'+
    (target<0?voters.length+' 人':total/2+' 票')+'</strong></div>'+
    (target<0?'':'<i style="width:'+total/max*100+'%"></i>')+
-   (compact?'':'<small>来自 '+voters.join('、')+' 号</small>')+'</div>').join('')+
+   (compact?'':'<small>来自 '+voters.join(links?'':'、')+'</small>')+'</div>').join('')+
    (compact&&sorted.length>rows.length?'<small>完整票型见记录</small>':'')+'</section>'
  }
  function cancel(){
