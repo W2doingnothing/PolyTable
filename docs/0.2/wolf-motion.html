@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>众弈 · 狼人杀行动分镜</title>
+<link rel="stylesheet" href="../../web/style.css">
+<link rel="stylesheet" href="../../web/club.css">
+<style>
+body{overflow:auto}
+header,footer,main{width:min(1410px,95%);margin:auto}
+header,footer{padding:18px 0;flex-wrap:wrap}
+header b{font-size:20px}
+header img{width:34px}
+nav{display:flex;background:var(--paper);border-radius:var(--round);padding:4px}
+nav [aria-pressed=true]{color:var(--on);background:var(--accent)}
+main{display:grid;grid-template-columns:1fr 282px;border:1px solid var(--line);border-radius:var(--round);overflow:hidden}
+#forest{position:relative;isolation:isolate;display:grid;grid-template-rows:auto 1fr auto;min-width:0;padding:24px;min-height:clamp(580px,79vh,870px)}
+#forest:before,#sky,#fly{position:absolute;inset:0;pointer-events:none}
+#sky{z-index:-2}
+#forest:before{content:"";background:linear-gradient(180deg,#09172b95,#08182b22 55%,#070e1bbb);z-index:-1}
+#sky svg,#fly{height:100%;width:100%}
+#fly{overflow:visible;z-index:2}
+#stage{display:grid;grid-template-columns:1fr 44% 1fr;align-items:center;gap:12px;position:relative}
+#headline{grid-area:1/2/6/3;width:100%;text-align:center;max-width:400px;justify-self:center}
+#sigil{width:68px;height:68px;display:grid;place-items:center;border-radius:50%;background:var(--tint);outline:1px solid;border:5px double #ffffff20;margin:0 auto 16px;color:var(--tone)}
+h1{font-size:clamp(20px,2.1vw,35px);margin:8px 0;letter-spacing:.04em}
+#caption{font-size:16px;color:var(--ink);line-height:1.85;text-wrap:balance}
+#phase{font-weight:600;letter-spacing:.12em;color:var(--tone)}
+.pawn{padding-inline:8px;display:flex;align-items:center;gap:12px;grid-column:1}
+.pawn.even{grid-column:3;flex-direction:row-reverse;text-align:right}
+.pawn b,.pawn small{display:block}
+.pawn b{font-size:16px}
+.pawn small{margin-top:3px}
+.portrait{position:relative;display:grid;padding:4px;border-radius:50%;outline:1px solid var(--line);background:var(--bg)}
+.portrait .face{border-radius:50%;--diameter:clamp(44px,4.2vw,70px);width:var(--diameter);height:var(--diameter)}
+.portrait i{position:absolute;bottom:0;left:-3px;border-radius:50%;background:var(--ink);color:var(--on);font:700 12px/19px system-ui;width:19px;text-align:center}
+.fallen .face{filter:grayscale(1);opacity:.42}
+.focused .portrait{outline:2px solid var(--tone);box-shadow:0 0 26px color-mix(in srgb,var(--tone) 35%,transparent)}
+.focused small,.goldText{color:var(--tone)}
+#transport{justify-self:center;padding:6px 10px;background:#0b1526df;border-radius:30px;border:1px solid var(--line);flex-wrap:wrap}
+#transport button{border-radius:22px}
+aside{background:var(--paper);padding:20px 12px;display:flex;flex-direction:column;gap:4px}
+aside h2{font-size:16px;padding:0 8px 10px}
+#steps{display:grid;gap:4px;flex:1}
+#steps button{justify-content:flex-start;padding:6px 12px;gap:16px;border-radius:9px;text-align:left;white-space:normal;min-height:48px}
+#steps button[aria-current=true]{background:var(--tint);color:var(--accent)}
+#steps span{font:12px monospace;color:var(--dim)}
+#steps small{display:block;font-size:11px}
+#steps strong{font-weight:600}
+#votes{display:grid;gap:10px;text-align:left;margin:14px auto 0;max-width:320px}
+.ticket{display:grid;grid-template-columns:1fr auto;gap:5px 12px;background:#0d192bbf;padding:9px 14px;border-radius:8px}
+.ticket i{height:4px;background:var(--tone);border-radius:2px;transform-origin:left}
+.ticket small,.ticket i{grid-column:1/-1}
+#controls{flex-wrap:wrap}
+select{padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
+footer a{color:var(--accent)}
+@media(max-width:960px){
+ main{grid-template-columns:1fr}
+ #steps{grid-template-columns:repeat(3,1fr)}
+ #forest{min-height:590px}
+}
+@media(max-width:660px){
+ header,footer{gap:10px;padding:12px 0}
+ header b{font-size:16px}
+ header small{display:none}
+ #forest{padding:14px 10px;min-height:0}
+ #forest:before{background:linear-gradient(180deg,#09172be0,#09172b99 42%,#070e1b77)}
+ #headline{display:flex;flex-direction:column;justify-content:center}
+ #stage #headline{min-height:302px}
+ #stage{grid-template-columns:repeat(3,1fr);gap:12px 4px;padding:8px 0 16px}
+ #headline{grid-area:1/1/2/-1;padding:10px}
+ #sigil{height:38px;width:38px;margin:0 auto 8px;border:0}
+ #sigil svg{height:24px}
+ #caption{font-size:14px}
+ .pawn,.pawn.even{padding-inline:0;grid-column:auto;flex-direction:column;text-align:center;gap:3px}
+ .pawn b{font-size:13px}
+ .pawn small{font-size:11px;margin-top:0}
+ .portrait .face{--diameter:36px}
+ #steps{grid-template-columns:repeat(2,1fr)}
+ #steps button{gap:6px;padding:5px}
+ #transport{gap:4px;padding:4px}
+ #transport .btn{padding:0 10px}
+ #stage:has(.ticket) #sigil{display:none}
+ .ticket{gap:2px;padding:5px 8px}
+ #votes{gap:4px}
+}
+</style>
+<header class="spread">
+ <div class="row"><img src="../../web/logo-A.svg" alt=""><b>众弈 · 狼人杀</b><small>行动分镜 · 离线演示</small></div>
+ <div id="controls" class="row">
+  <nav aria-label="示例视角"><button class="btn" id="publicView" aria-pressed="true">公开</button><button class="btn" id="godView" aria-pressed="false">全知</button></nav>
+  <select id="speed" aria-label="动效速度"><option value="1">正常动效</option><option value="2">快速动效</option><option value="0">关闭动效</option></select>
+ </div>
+</header>
+<main>
+ <section id="forest" aria-label="九人桌">
+  <div id="sky"></div>
+  <div class="spread"><b>迷雾森林 · 九人局</b><small id="stepNo"></small></div>
+  <div id="stage"><div id="headline" role="status" aria-atomic="true"></div></div>
+  <svg aria-hidden="true" id="fly"></svg>
+  <div class="row" id="transport"></div>
+ </section>
+ <aside><h2>关键片段</h2><div id="steps"></div></aside>
+</main>
+<footer class="spread"><small>合成片段 · 已省略部分行动 · 仅供评审 · ← → 切换片段</small><a href="wolf-motion.md">查看设计方案</a></footer>
+<script src="../../web/ui.js"></script>
+<script>
+'use strict'
+const roster=['知秋','小满','栗子','凌风','墨墨','阿橘','松子','小北','团子']
+const faces=[4,5,2,0,1,3,0,2,3]
+const modelNames=['演练 A','演练 B','演练 C']
+const frames=[
+ ['入夜','首夜','天黑请闭眼','夜间行动进行中。','moon'],
+ ['夜间行动','首夜','静候天亮','公开视角只显示夜色。','moon'],
+ ['警长当选','首日 · 竞选结束','3 号当选警长','首夜结果尚未公布。','spark',0,3],
+ ['公布死讯','首日 · 天亮','3 号出局','警徽暂由 3 号持有，等待移交。','moon',0,3],
+ ['移交警徽','首日 · 警徽','4 号接任警长','4 号末位发言，放逐票重 1.5。','spark',3,4],
+ ['白天讨论','首日 · 发言节选','4 号 · 凌风','“我想听听 2 号，为什么你两次改了投票意向？”','chat',0,4],
+ ['公布票型','首日 · 放逐投票','4 号多得半票','8 人投票，其中 1 人弃票。','list',0,4],
+ ['放逐出局','首日 · 放逐','4 号被放逐','等待出局技能结算，暂不判胜。','clock',0,4],
+ ['猎人开枪','首日 · 出局技能','猎人带走 2 号','4 号已确认开枪。2 号出局。','swords',4,2],
+ ['再次移交','首日 · 警徽','8 号接任警长','连锁结束。接下来由 4 号发表遗言。','spark',4,8]
+]
+const inspect=['预言家查验','首夜 · 全知可见','2 号是狼人','1 号获得查验结果。','eye',1,2]
+const tally=[['4 号','4','2、5、6、7 号'],['2 号','3.5','1、8 号和警长 4 号（1.5）'],['弃票','0','9 号 · 不计有效票']]
+const waitMs=2400, reduced=matchMedia('(prefers-reduced-motion: reduce)')
+let index=6,full=false,timer=null,animations=[]
+const frame=i=>i===1&&full?inspect:frames[i]
+$('#sky').innerHTML=night
+$('#transport').innerHTML=tool('prev','prev','上一段')+bt('repeat',ic('reset')+'重播')+bt('auto','','btn primary')+tool('next','next','下一段')
+const auto=$('[data-act="auto"]')
+function stop(){
+ clearTimeout(timer)
+ timer=null
+ auto.innerHTML=ic('play')+'连播'
+}
+function cancelEffects(){
+ animations.forEach(a=>a.cancel())
+ animations=[]
+ $('#fly').replaceChildren()
+}
+function effect(el,keys,ms,delay=0){
+ const rate=+$('#speed').value
+ if(rate&&!reduced.matches)animations.push(el.animate(keys,{duration:ms/rate,delay:delay/rate,fill:'backwards',easing:'ease-out'}))
+}
+function travel(start,end){
+ const svg=$('#fly'),box=svg.getBoundingClientRect()
+ const center=n=>{
+  const r=$('#p'+n+' .portrait').getBoundingClientRect()
+  return [r.left+r.width/2-box.left,r.top+r.height/2-box.top]
+ }
+ if(!start||!end||box.width<660||reduced.matches||!+$('#speed').value)return
+ const [x,y]=center(start),[u,v]=center(end)
+ const bend=Math.abs(x-u)<80?(x>box.width/2?-95:95):0
+ svg.innerHTML='<path d="M'+x+' '+y+' Q'+((x+u)/2+bend)+' '+((y+v)/2-62)+' '+u+' '+v+'" stroke="var(--tone)" stroke-width="3" stroke-linecap="round" fill="none" pathLength="1" stroke-dasharray=".18 .82" opacity="0"/>'
+ effect(svg.firstChild,[{strokeDashoffset:.18,opacity:0},{opacity:1,offset:.18},{opacity:1,offset:.77},{strokeDashoffset:-.99,opacity:0}],420)
+}
+function renderScene(animate=true){
+ cancelEffects()
+ const [,phase,title,caption,symbol,from,to]=frame(index)
+ $('#forest').style.setProperty('--tone',[3,7,8].includes(index)?'var(--danger)':index<2?'#a2d8ff':'var(--accent)')
+ $('#stepNo').textContent=(index+1)+' / '+frames.length+' · '+(full?'全知':'公开')
+ $('#headline').innerHTML='<div id="sigil">'+ic(symbol,32)+'</div><div id="phase">'+phase+'</div><h1>'+title+'</h1><p id="caption">'+caption+'</p>'+
+  (index===6?'<div id="votes">'+tally.map(([name,score,people])=>'<div class="ticket"><b>'+name+'</b><b>'+(score==='0'?'1 人':score+' 票')+'</b><small>'+people+'</small><i style="width:'+Number(score)*25+'%"></i></div>').join('')+'</div>':'')
+ const badge=index<2?0:index<4?3:index<9?4:8
+ const people=roster.map((name,i)=>{
+  const n=i+1,dead=n===3&&index>=3||n===4&&index>=7||n===2&&index>=8
+  const state=[badge===n?'警长':'',dead?'出局':''].filter(Boolean).join(' · ')
+  return '<div id="p'+n+'" class="pawn '+(n%2?'':'even ')+(dead?'fallen ':'')+([from,to].includes(n)?'focused':'')+'"><div class="portrait">'+av(faces[i])+'<i>'+n+'</i></div><div><b>'+name+'</b><small>'+ (state||modelNames[i%modelNames.length])+'</small></div></div>'
+ })
+ $('#stage').querySelectorAll('.pawn').forEach(el=>el.remove())
+ $('#stage').insertAdjacentHTML('beforeend',people.join(''))
+ $('#steps').querySelectorAll('button').forEach((el,i)=>{
+  el.setAttribute('aria-current',i===index)
+  el.innerHTML='<span>'+String(i+1).padStart(2,'0')+'</span><div><strong>'+frame(i)[0]+'</strong><small>'+frame(i)[1]+'</small></div>'
+ })
+ if(!animate)return
+ effect($('#sigil'),[{transform:'scale(.75)',opacity:0},{transform:'scale(1.08)',offset:.65},{transform:'scale(1)',opacity:1}],350)
+ if(index<2)effect($('#sky'),[{opacity:.45},{opacity:1}],400)
+ document.querySelectorAll('.ticket i').forEach(el=>effect(el,[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],560))
+ if(from)effect($('#p'+from+' .portrait'),[{transform:'scale(1.12)'},{transform:'scale(1)'}],250)
+ travel(from,to)
+ if(to){
+  const seat=$('#p'+to)
+  if(symbol==='swords'||symbol==='eye'){
+   const ring=document.createElement('span')
+   ring.style.cssText='position:absolute;inset:0;border-radius:50%;border:3px dashed var(--tone);opacity:0'
+   seat.querySelector('.portrait').append(ring)
+   effect(ring,[{transform:'scale(1.03)',opacity:0},{opacity:1,offset:.4},{transform:'scale(.62)',opacity:0}],380,180)
+  }
+  effect(seat.querySelector('.portrait'),[{transform:'scale(.95)'},{transform:'scale(1.14)'},{transform:'scale(1)'}],260,from?240:0)
+  if(seat.classList.contains('fallen'))effect(seat.querySelector('.face'),[{filter:'none',opacity:1},{filter:'grayscale(1)',opacity:.42}],300,from?250:0)
+  if(symbol==='spark')effect(seat.querySelector('small'),[{transform:'translateY(-15px)',opacity:0},{transform:'translateY(0)',opacity:1}],250,from?300:0)
+ }
+}
+function go(i){
+ stop()
+ index=(i+frames.length)%frames.length
+ renderScene()
+}
+function loop(){
+ renderScene()
+ if(index===frames.length-1)return stop()
+ auto.innerHTML=ic('pause')+'暂停'
+ timer=setTimeout(()=>{index++;loop()},waitMs)
+}
+$('#steps').innerHTML=frames.map((_,i)=>bt(i,'','')).join('')
+$('#steps').onclick=e=>{
+ const b=e.target.closest('button')
+ if(b){
+  go(+b.dataset.act)
+  if($('#forest').getBoundingClientRect().top<0)$('#forest').scrollIntoView()
+ }
+}
+$('#transport').onclick=e=>{
+ const act=e.target.closest('button')?.dataset.act
+ if(act==='auto'){
+  if(timer!==null)return stop()
+  index=0
+  loop()
+ }else if(act)go(index+({next:1,prev:-1,repeat:0})[act])
+}
+function changeView(value){
+ full=value
+ $('#publicView').setAttribute('aria-pressed',!full)
+ $('#godView').setAttribute('aria-pressed',full)
+ stop()
+ renderScene(false)
+}
+$('#publicView').onclick=()=>changeView(false)
+$('#godView').onclick=()=>changeView(true)
+$('#speed').onchange=()=>go(index)
+document.addEventListener('keydown',e=>{
+ if(e.target.closest('select'))return
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft')go(index+(e.key==='ArrowRight'?1:-1))
+})
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();cancelEffects()})
+reduced.onchange=cancelEffects
+window.addEventListener('resize',cancelEffects)
+$('#speed').title='系统减少动效优先'
+stop()
+renderScene()
+</script>
+</html>
