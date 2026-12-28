@@ -1,4 +1,5 @@
 import json
+import asyncio
 import sqlite3
 import tempfile
 import unittest
@@ -34,6 +35,51 @@ class Growth(unittest.IsolatedAsyncioTestCase):
         g=self.app.directory.items[self.key]
         return await self.app.command("host",dict(action=action,club=self.key,
             revision=g["revision"],character=self.cid,**values))
+
+    async def test_room_facts(self):
+        g=self.app.directory.items[self.key]
+        r=self.app.rooms[self.source]
+        rows=growth.public_history(g,self.app.rooms)
+        self.assertEqual(rows,[dict(game="狼人杀",result=r["result"])])
+        self.assertNotIn("不能复盘的秘密",str(rows))
+        self.assertFalse(growth.shared(dict(g,id="other"),self.app.rooms))
+        await self.call("organizer",model="demo",recap="table",review_scope="outcome",style="简短")
+        g=self.app.directory.items[self.key]
+        self.assertEqual(len(growth.public_history(g,self.app.rooms)[0]["table"]),9)
+        msg=growth.reflection_request(g,r,0,"",{"changes":[]})
+        self.assertNotIn("public",msg[1]["content"])
+        await self.call("organizer",model="demo",recap="off")
+        self.assertFalse(growth.shared(self.app.directory.items[self.key],self.app.rooms))
+
+    async def test_concurrent_reviews(self):
+        from copy import deepcopy
+        await self.call("limits",**{"global":{},"local":{"reviews":3}})
+        g=deepcopy(self.app.directory.items[self.key])
+        r=self.app.rooms[self.source]
+        for s in g["members"]:
+            s["model"]="fake"
+        self.app.models["fake"]={}
+        calls=[]
+        event=asyncio.Event()
+        async def answer(key,model,msg,*args,**kw):
+            me=json.loads(msg[1]["content"])["me"]
+            calls.append(me)
+            if len(calls)==3:
+                event.set()
+            await asyncio.wait_for(event.wait(),2)
+            if me==r["seats"][1]["name"] and len(calls)==3:
+                raise TimeoutError()
+            return json.dumps({"note":me})
+        with patch.object(self.app,"auxiliary",answer):
+            with self.assertRaises(TimeoutError):
+                await growth.review_team(self.app,g,r)
+            self.assertEqual(len(calls),3)
+            g=deepcopy(self.app.directory.items[self.key])
+            await growth.review_team(self.app,g,r)
+        self.assertEqual(len(calls),10)
+        for s in r["seats"]:
+            notes=g["journals"][s["character"]]["notes"]
+            self.assertEqual([x["note"] for x in notes],[s["name"]])
 
     async def test_private(self):
         await self.call("editJournal",op="write",values={"note":"仅自己知道","tag":"冤家","trust":-2},

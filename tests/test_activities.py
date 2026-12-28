@@ -83,6 +83,7 @@ class Programs(unittest.IsolatedAsyncioTestCase):
         await self.do("post",target=self.ids[0],private=True,text="仅指定人可见",respond=True)
         self.assertNotIn("仅指定人",str(activities.recall(self.group(),self.ids[1])))
         self.assertIn("仅指定人",str(activities.recall(self.group(),self.ids[0])))
+        self.assertNotIn("仅指定人",str(activities.recall(self.group(),self.ids[0],private=False)))
         self.assertNotIn("仅指定人",str(self.app.snapshot("host","","self")))
         with self.assertRaises(ValueError):
             await self.app.command("watch",dict(action="meeting",club=self.club))

@@ -31,14 +31,14 @@ function expenses(d,period,group){
  (d.rows.map(line).join('')||'<p>本期暂无模型账单</p>')+
  (d.average!=null?`<p class="small">有记录的 ${d.matches} 局，期内平均每局 ¥${amount(d.average)}</p>`:'')+
  `<details><summary>最近 50 笔 · 原币与用量</summary>${recent}</details>`+
- panel('limits',limits('global','全局每日')+number('全局并发','parallel',d.global.parallel,1,32)+limits('local','本房累计 · '+esc(data.club.name))+number('本房密投并发（1 为串行）','ballots',d.local.ballots,1,18)+
+ panel('limits',limits('global','全局每日')+number('全局并发','parallel',d.global.parallel,1,32)+limits('local','本房累计 · '+esc(data.club.name))+'<div class="pair">'+number('本房密投并发','ballots',d.local.ballots,1,18)+number('自动复盘并发','reviews',d.local.reviews,1,18)+'</div>'+
  '<p class="small">金额和次数设 0 表示不限制。单局限额在牌桌设置。按本机日期和发起时价格统计，只合计已知金额，结算以服务商为准。</p>'+submit('保存限额','primary wide')))
 }
 async function showExpenses(form){
  const f=form?new FormData(form):null
  const period=f?.get('period')||'day',group=f?.get('group')||'model_id'
  const read=k=>({money:+f.get(k+'money'),calls:+f.get(k+'calls')})
- const values=form?.id==='limits'?{global:{...read('global'),parallel:+f.get('parallel')},local:{...read('local'),ballots:+f.get('ballots')}}:null
+ const values=form?.id==='limits'?{global:{...read('global'),parallel:+f.get('parallel')},local:{...read('local'),ballots:+f.get('ballots'),reviews:+f.get('reviews')}}:null
  const result=await action(values?'limits':'expenses',{period,group,...values})
  expenses(result,period,group)
  if(values)note('已保存限额')

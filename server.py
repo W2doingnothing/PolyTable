@@ -303,7 +303,10 @@ class Talk:
     def messages(self,r,i):
         memories=characters.summarize(self.rooms,r,i)
         if r.get("club"):
-            memories.extend(growth.recall(self.directory.items[r["club"]],r,i))
+            group=self.directory.items[r["club"]]
+            memories.extend(growth.recall(group,r,i))
+            if r["stage"]!="shot":
+                memories.extend(growth.shared(group,self.rooms))
         return game.prompt(r,memories)
 
     async def run(self,r,auto):
@@ -453,7 +456,10 @@ class Talk:
     async def auxiliary(self,key,model,messages,purpose,secret=None,maximum=512):
         # Like a turn, reserve synchronously and keep failed calls on the ledger.
         key=self.directory.select(key)["id"]
-        check(ledger.capacity(self.db,model,self.inflight),"已达并发上限，请稍后再试")
+        while not ledger.capacity(self.db,model,self.inflight):
+            check(purpose=="成长" and key in self.plans,"已达并发上限，请稍后再试")
+            self.capacity_changed.clear()
+            await self.capacity_changed.wait()
         record=dict(model=model["label"],account=model.get("account") or "未命名",
                     purpose=purpose,status="未完成")
         cap=min(maximum,model.get("output_limit",maximum))

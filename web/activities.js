@@ -45,10 +45,15 @@ async function meeting(){
  const past=d.past.map((p,i)=>'<p>计划 '+(i+1)+' · '+p.rounds+' 轮 · '+Object.entries(p.scores).map(([id,v])=>esc(memberName(id))+' '+v).join('、')+'</p>').join('')
  const form=panel('post',select('点名','target',peerList(''))+input('消息','text','','required maxlength="400"')+
  '<label><input type="checkbox" name="private">私聊</label> <label><input type="checkbox" name="respond">请对方回应一次（可能计费）</label>'+submit('发送'))
+ const history=d.history.map(r=>'<p class="small">'+esc(r.game)+' · '+esc(r.result)+(r.table?' · '+esc(r.table.join('、')):'')+'</p>').join('')
  const gm=panel('organizer',select('主持播报','model',modelOptions(g.presenter,false).replace('离线演练','程序主持'))+
+ input('主持风格','style',g.gm_style||'','maxlength="160"')+
+ select('本房 AI 共同记忆','recap',opt('results','最近六场公开战果')+opt('off','不附加房间战果',g.recap==='off')+opt('table','战果、阵容和轮次',g.recap==='table'))+
+ select('角色独立复盘材料','review_scope',opt('public','公开片段与本人战果')+opt('outcome','仅本人战果',g.review_scope==='outcome'))+
  '<p class="small">自动对局开局可用模型润色公开规则播报。失败后优先备用，程序始终负责判罚。</p>'+submit('保存主持'))
  popup('大厅与计划 · '+esc(g.name),progress(d.plan,d.running)+(past?'<details><summary>历史计划</summary>'+past+'</details>':'')+
  `<details><summary>大厅交流与私聊</summary>${chat||'<p>还没有消息</p>'}${d.running?'':form}</details>
+ <details><summary>本房公开战果</summary>${history||'暂无公开回顾'}</details>
  <details><summary>中立管理员 · ${esc(g.gm)}</summary>${d.running?'':gm}${d.log.map(x=>'<p>'+esc(x.state)+'</p>').join('')}</details>
  <p class="small">本房金额上限 ${d.limits.money||'未设'} · 调用上限 ${d.limits.calls||'未设'}</p>
  ${d.running?'':'<h3>新计划</h3>'+programPanel()}`,true)
@@ -90,7 +95,7 @@ async function submitActivity(form,f){
   if(!confirm('确定启动 '+count+' 轮活动并替换原计划？所选模型将接收相应资料，可能持续计费。'))return
   values={plan}
  }else if(cmd==='post')values={target:f.get('target'),text:f.get('text'),private:f.has('private'),respond:f.has('respond')}
- else values={model:f.get('model')}
+ else values={model:f.get('model'),style:f.get('style'),recap:f.get('recap'),review_scope:f.get('review_scope')}
  await action(cmd,{...modal.activity,...values})
  await sync()
  await meeting()
