@@ -139,7 +139,7 @@ function message(e){
  const i=e.seat
  if(e.cue?.kind==='votes')return wolf.tally(e)
  if(e.cue?.kind==='finish')return '<div class="announcement gold">'+esc(e.text)+' · '+esc(e.cue.reason)+'</div>'
- if(i===-1)return `<div class="announcement ${e.private?'secret':''}">${esc(e.text)}</div>`
+ if(i===-1)return `<div class="announcement ${e.private?'secret':''}">${esc(wolf.text(e))}</div>`
  const s=room.seats[i]
  return `<article class="msg ${i<0?'own':''}">${s?bt('person:'+i,face(s,42),'personbtn','查看成员'):av(-1,34)}<div class="fill"><div class="row meta"><b class="cut">${esc(author(i))}</b>${modelTag(i,e.executed||e.credit)}<time>#${e.id} · ${e.time}</time>${s&&room.mayChat?tool('mention:'+i,'reply','点名回应','reply'):''}</div><p>${e.private?'<strong>私密 · </strong>':''}${esc(e.text)}</p></div></article>`
 }
@@ -231,10 +231,10 @@ function stage(){
  const seats=room.seats.map((s,i)=>{
   const [x,y]=positions[n]?.[i]||position(n,i)
   const alive=cursor===null?s.alive:e?.alive?.includes(i)
-  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${room.my_seat===i?'我 · ':''}${room.sheriff===i&&cursor===null?'<span class="sheriffMark">警长</span> ':''}${room.mode==='wolf'?wolf.label(s,alive):(alive?esc(s.name):'出局')+(s.role?' · '+s.role:'')}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
+  return `<div class="seat ${e?.seat===i?'active':''} ${room.mode==='wolf'&&cursor===null&&room.next===i?'nextSeat':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${room.my_seat===i?'我 · ':''}${room.sheriff===i&&cursor===null?'<span class="sheriffMark">警长</span> ':''}${room.mode==='wolf'?wolf.label(s,alive):(alive?esc(s.name):'出局')+(s.role?' · '+s.role:'')}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
  }).join('')
- return `<main class="scene c"><section class="theatre"><div class="night">${night}</div><div class="stagebar spread"><div class="fill"><div class="row">${switcher()}</div><h1>${esc(room.title)}</h1></div>${bt('log',ic('list')+'记录','btn glass')}</div>
- <div class="orbitspace"><div class="orbit ${n===6?'six':''} seats${n} ${n>6?'many':''}" style="--rows:${Math.ceil(n/2)}">${seats}<div class="quote ${data.running?'playing':''}"><div class="wave">${[6,12,9,18,12,21,15,8,14,10,5].map((h,j)=>`<i style="--h:${h}px;--d:-${j*.23}s"></i>`).join('')}</div><b class="gold">${room.error&&cursor===null?'行动已暂停':e?esc(author(e.seat)):'准备就绪'}</b>${room.error&&cursor===null?errorBox():'<p>'+esc(e?.text||'开始后将在这里显示发言')+'</p>'}<span class="small">${esc(status())}</span></div></div></div>
+ return `<main class="scene c ${room.mode==='wolf'?'wolfTable':''}"><section class="theatre"><div class="night">${night}</div><div class="stagebar spread"><div class="fill"><div class="row">${switcher()}</div><h1>${esc(room.title)}</h1></div>${bt('log',ic('list')+'记录','btn glass')}</div>
+ <div class="orbitspace"><div class="orbit ${n===6?'six':''} seats${n} ${n>6?'many':''}" style="--rows:${Math.ceil(n/2)}">${seats}<div class="quote ${data.running?'playing':''}"><div class="wave">${[6,12,9,18,12,21,15,8,14,10,5].map((h,j)=>`<i style="--h:${h}px;--d:-${j*.23}s"></i>`).join('')}</div><b class="gold">${room.error&&cursor===null?'行动已暂停':e?esc(author(e.seat)):'准备就绪'}</b>${room.error&&cursor===null?errorBox():'<p>'+esc(wolf.text(e)||'开始后将在这里显示发言')+'</p>'}<span class="small">${esc(status())}</span>${room.mode==='wolf'?wolf.order():''}</div></div></div>
  <div class="deck center">${!room.task?tool('clean','eye','纯净观战'):''}${tool('prev','prev','上一条')}${play()}${tool('next','next','下一条')}${room.mayChat?textbtn('write','chat','插话'):tool('details','settings','控制')}</div></section>
  <button type="button" class="btn glass returnControls" data-act="clean">退出纯净观战</button><aside class="log"><div class="spread loghead"><h2>发言记录</h2>${textbtn('details','people','成员与控制')}</div>${errorBox()}<div class="scroll stream">${transcript()}</div>${room.mayChat?composer():''}</aside></main>`
 }
@@ -533,7 +533,7 @@ async function dispatch(key){
  case 'test':if($('#model').reportValidity())await saveModel(true);break
  case 'details':popup('成员与控制',details());break
  case 'view':popup('选择视角',bt('as:self','公开','btn outline wide')+bt('as:all','全知','btn outline wide')+(room.replay?room.seats.map((s,j)=>bt('as:'+j,esc(author(j)),'btn outline wide')).join(''):''));break
- case 'as':view=arg;modal.close();cursor=null;await sync(true);break
+ case 'as':wolf.reset();view=arg;modal.close();cursor=null;await sync(true);break
  case 'log':popup('发言记录',transcript());modal.scrollTop=modal.scrollHeight;break
  case 'person':{
   const s=room.seats[i]
@@ -545,7 +545,7 @@ async function dispatch(key){
    '<p class="small">将向所选模型发送本席资料、获准记录和备忘。可能产生费用。</p>'+submit('确认交接')):''
   const identity=model?'<p class="small modelId">当前模型　'+esc(model.model)+'</p>':''
   const cancel=host()&&!room.result&&room.temporary?.includes(String(i))?bt('restoreBind:'+i,'撤销本步临时交接','btn outline wide'):''
-  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div>${delegated}${identity}${cancel}<p>${esc(s.role||'')}</p><p>${esc(s.intro||'')}</p><p>${esc(room.setup?.seats[i].persona||'')}</p>${host()&&!s.human&&!room.result?panel('bind','<input name="current" type="hidden" value="'+esc(roomModels()[i])+'"><input name="seat" type="hidden" value="'+i+'">'+select('交接模型','model',modelOptions(roomModels()[i],false))+select('生效范围','scope',opt('match','仅本局')+opt('once','仅该角色下一步')+opt('default','本局及以后'))+'<p class="small">新模型将收到该角色的资料、可见的对局记录和个人往绩。本局调用上限仍为 '+room.limit+' 次，使用付费模型前请核对预算。</p>'+submit('更换模型')):''}${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
+  popup('成员资料',`<div class="row">${face(s,56)}<b>${esc(author(i))}</b>${modelTag(i)}</div>${delegated}${identity}${cancel}<p class="identityFace">${esc(s.role||'')}</p><p>${esc(s.intro||'')}</p><p>${esc(room.setup?.seats[i].persona||'')}</p>${host()&&!s.human&&!room.result?panel('bind','<input name="current" type="hidden" value="'+esc(roomModels()[i])+'"><input name="seat" type="hidden" value="'+i+'">'+select('交接模型','model',modelOptions(roomModels()[i],false))+select('生效范围','scope',opt('match','仅本局')+opt('once','仅该角色下一步')+opt('default','本局及以后'))+'<p class="small">新模型将收到该角色的资料、可见的对局记录和个人往绩。本局调用上限仍为 '+room.limit+' 次，使用付费模型前请核对预算。</p>'+submit('更换模型')):''}${room.mayChat?bt('mention:'+i,'点名回应','btn primary'):''}${lines().filter(e=>e.seat===i).map(message).join('')}`);break}
  case 'write':write();break
  case 'at':popup('点名',room.seats.map((s,j)=>bt('mention:'+j,face(s,30)+esc(s.name),'who')).join(''));break
  case 'mention':write('@'+room.seats[i].name+' ');break
@@ -615,7 +615,7 @@ async function submitForm(form){
  case 'newClub':await openClub((await action('newClub',{name:f.get('name')})).club);break
  case 'character':await action('member',{...clubContext(),active:f.has('active'),seat:seatValue(f,'')});await sync();characterLibrary();break
  case 'directorBind':await change('directorBind',{seat:+f.get('seat'),step:+f.get('step'),revision:+f.get('revision'),scope:f.get('scope'),key:f.get('key')});break
- case 'bind':await change('bind',{current:f.get('current'),seat:+f.get('seat'),model:f.get('model'),scope:f.get('scope')});break
+ case 'bind':await change('bind',{current:f.get('current'),seat:+f.get('seat'),model:f.get('model'),scope:f.get('scope')});note('已更新模型，继续时从当前行动接手');break
  case 'model':await saveModel(false);break
  case 'create':{
   const mode=f.get('mode')
@@ -637,7 +637,10 @@ async function submitForm(form){
   if(f.has('target'))value.target=+f.get('target')
   const table=a=>[0,1].map(k=>[0,1,2,3].map(i=>+f.get(a+k+i)))
   if(f.has('s00')){value.scores=table('s');value.refs=table('r')}
-  await change('act',{value,step:+f.get('step')});break}
+  const sealed=room.mode==='wolf'&&['vote','revote','elect','reelect'].includes(room.stage)
+  await change('act',{value,step:+f.get('step')})
+  if(sealed)note('本席选票已提交')
+  break}
  }
 }
 async function run(job){

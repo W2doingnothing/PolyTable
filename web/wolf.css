@@ -13,3 +13,13 @@
 .wolfRing.shot{outline-style:dashed}
 .wolfRing.blast{outline-style:double}
 .wolfRing.dawn,.wolfRing.shot,.wolfRing.blast,.wolfRing.exile{outline-color:var(--danger);box-shadow:0 0 18px var(--danger)}
+.wolfTable .nextSeat>button:after{content:"";position:absolute;inset:-4px;border:2px dashed var(--good);border-radius:50%;pointer-events:none}
+.wolfOrder{max-width:100%;color:var(--good)}
+.wolfRing.inspect{outline-style:dashed}
+.wolfRing.guard,.wolfRing.save{outline-color:var(--good);box-shadow:0 0 18px var(--good)}
+.wolfRing.guard{border-radius:40% 40% 55% 55%;outline-style:double}
+.wolfRing.poison{outline-color:#dfaaff;box-shadow:0 0 18px #9050d8}
+.wolfRing.propose:after,.wolfRing.choose:after{content:"";display:block;position:absolute;width:26%;height:95%;left:36%;border-inline:3px solid var(--danger);transform:skew(-24deg)}
+.wolfRing.speech{outline:2px solid var(--accent)}
+.identityFace:not(:empty){color:var(--accent);font-weight:bold}
+@container (max-width:590px){.many .quote .wolfOrder{display:none}}

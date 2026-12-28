@@ -58,7 +58,7 @@ def start(r, custom=None):
              last_guard=None, exposed=None)
     night(r)
     for i, role in enumerate(roles):
-        add(r, -1, f"{i+1} 号身份 · {role}", [i])
+        add(r, -1, f"{i+1} 号身份 · {role}", [i],kind="identity")
     add(r, -1, "狼队成员为" + "、".join(str(i+1)+" 号" for i in wolves(r)), wolves(r))
 
 
@@ -182,7 +182,8 @@ def instruction(r):
 
 def decide_knife(r, i, target, text):
     team = wolves(r)
-    add(r, i, f"提名 {target+1} 号。"+text, team)
+    add(r, i, f"提名 {target+1} 号。"+text, team,
+        kind="choose" if r["runoff"] else "propose",source=i,targets=[target])
     r["proposals"].append(target)
     if r["queue"] and r["queue"][0] in team:
         return
@@ -242,17 +243,20 @@ def act_night(r, i, choice, text):
     elif role == GUARD:
         r["guard"] = target if choice else None
         r["last_guard"] = r["guard"]
-        add(r,-1,f"守护 {choice} 号" if choice else "空守",[i])
+        add(r,-1,f"守护 {choice} 号" if choice else "空守",[i],kind="guard",source=i,targets=[target] if choice else [])
     elif role == SEER:
         side = "狼人" if target in wolves(r) else "好人"
-        add(r,-1,f"{i+1} 号查验结果 · {choice} 号为{side}",[i])
+        add(r,-1,f"{i+1} 号查验结果 · {choice} 号为{side}",[i],
+            kind="inspect",source=i,targets=[target])
     elif role == WITCH:
         if choice == 1:
             r.update(cure=False, saved=True)
         elif choice:
             r["hits"].append(choice-2)
             r["poison"] = False
-        add(r,-1,("使用解药" if choice==1 else f"毒 {choice-1} 号" if choice else "不用药"),[i])
+        add(r,-1,("使用解药" if choice==1 else f"毒 {choice-1} 号" if choice else "不用药"),[i],
+            kind="save" if choice==1 else "poison" if choice else "skip",source=i,
+            targets=[r["target"]] if choice==1 else [choice-2] if choice else [])
     if not r["queue"]:
         knife = r["target"]
         guarded, saved = knife == r["guard"], r.pop("saved",False)
@@ -324,11 +328,11 @@ def accept(r, action, text):
         if not r["queue"] or not r["alive"]:
             after_deaths(r)
     elif stage == "farewell":
-        add(r,i,text)
+        add(r,i,text,kind="speech",source=i)
         if not r["queue"]:
             after_deaths(r)
     elif stage in ("day","polar"):
-        add(r,i,text)
+        add(r,i,text,kind="speech",source=i)
         if not r["queue"]:
             r.update(stage="vote" if stage=="day" else "revote",
                      queue=[n for n in r["alive"] if n not in r["tied"] and n!=r["exposed"]])

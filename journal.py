@@ -30,6 +30,11 @@ def phase(r):
 
 # Only committed rule events can create cues. Seat references are zero-based.
 CUES = {
+    "identity": (),
+    "guard": ("source","targets"), "inspect": ("source","targets"),
+    "propose": ("source","targets"), "choose": ("source","targets"),
+    "save": ("source","targets"), "poison": ("source","targets"),
+    "skip": ("source",), "speech": ("source",),
     "signup": ("targets",), "withdraw": ("targets",), "elect": ("targets",),
     "badge": ("source","targets"), "direction": ("order",), "dawn": ("targets",),
     "shot": ("source","targets"), "blast": ("source","targets"), "finish": ("reason",),

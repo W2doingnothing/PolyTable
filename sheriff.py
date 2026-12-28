@@ -45,7 +45,7 @@ def list_seats(values):
 def advance(r,i,choice,text):
     stage=r["stage"]
     if stage in ("campaign","runoff"):
-        add(r,i,text)
+        add(r,i,text,kind="speech",source=i)
     else:
         r["pending"][str(i)]=choice
     if r["queue"]:

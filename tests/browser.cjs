@@ -121,6 +121,16 @@ async function main(){
     })
     assert.deepEqual(await p.evaluate(()=>badgeCheck),[1,2])
     await p.evaluate(()=>sync(true))
+    await p.evaluate(()=>{
+      room.events.push({id:room.events.length+1,phase:'夜间行动',seat:-1,text:'合成查验',private:true,cue:{kind:'inspect',source:1,targets:[2]}})
+      render()
+      window.privateCheck=document.querySelectorAll('.wolfRing.inspect').length
+      room.events.pop()
+      view='self';render(true)
+    })
+    assert.equal(await p.evaluate(()=>privateCheck),2)
+    assert.equal(await p.locator('.wolfLayer').count(),0)
+    assert.doesNotMatch(await p.locator('body').innerText(),/合成查验/)
     // End wolf fixtures
     for(const perspective of ['self','all']){
       await click(p,'view')

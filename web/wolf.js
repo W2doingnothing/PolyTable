@@ -4,7 +4,7 @@ const wolf=(()=>{
  const key='polytable-motion',reduce=matchMedia('(prefers-reduced-motion: reduce)')
  const modes={normal:'正常',fast:'快速',off:'关闭'}
  const beat={votes:600,seat:350,hold:640,fade:140,max:1500}
- let speedName='normal',scope='',seen=0,queue=[],timer,layer,current
+ let lastStage='',lastModels=[],speedName='normal',scope='',seen=0,queue=[],timer,layer,current
  try{speedName=localStorage.getItem(key)||speedName}catch{}
  const rate=()=>reduce.matches||speedName==='off'?0:speedName==='fast'?2:1
  function preferences(){
@@ -17,7 +17,16 @@ const wolf=(()=>{
   cancel()
   modal.close()
  }
+ function text(e){
+  return e?.cue?.kind==='identity'&&room.my_seat!=null&&!room.god&&!room.replay?'点击自己的头像查看本局身份':e?.text
+ }
+ function order(){
+  if(cursor!==null||!room.speakers?.length)return ''
+  const seats=room.speakers.map(i=>i+1).join(' → ')
+  return '<small class="wolfOrder cut" title="'+esc(seats)+'">待发言 · '+seats+'</small>'
+ }
  function label(s,alive){
+  if(room.my_seat!=null&&!room.god&&!room.replay&&room.seats[room.my_seat]===s&&!room.events.some(e=>e.cue?.kind==='reveal'&&e.cue.targets.includes(room.my_seat)))return esc(s.name)+(alive?'':' · 出局')+' · 查看身份'
   return esc(s.name)+(alive?'':' · 出局')+(s.role?' · '+esc(s.role):'')+
    (alive&&s.role==='白痴'&&room.events.some(e=>e.cue?.kind==='reveal')?' · 无票':'')
  }
@@ -60,13 +69,17 @@ const wolf=(()=>{
   circle.className='wolfRing '+kind
   Object.assign(circle.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'})
   layer.append(circle)
+  if(kind==='inspect'||kind==='shot')animate(circle,[{transform:'scale(1.28)',opacity:0},{transform:'scale(.88)',opacity:1}],beat.seat,delay)
+  else
   animate(circle,kind==='reveal'?[{transform:'rotateY(90deg)'},{transform:'rotateY(0)'}]:
    [{transform:'scale(.82)',opacity:0},{transform:'scale(1.15)',opacity:1},{transform:'scale(1)'}],beat.seat,delay)
  }
- const icons={elect:'spark',badge:'spark',shot:'swords',dawn:'moon',blast:'spark',finish:'check',direction:'arrow',reveal:'eye'}
+ const icons={guard:'check',inspect:'eye',save:'spark',poison:'moon',choose:'swords',propose:'swords',elect:'spark',badge:'spark',shot:'swords',dawn:'moon',blast:'spark',finish:'check',direction:'arrow',reveal:'eye'}
  function showEvent(e){
   const c=e.cue
   if(c.kind==='votes')return tally(e,true)
+  if(['choose','propose'].includes(c.kind))return ic('swords',22)+(c.kind==='choose'?'裁决':'提名')+' · '+(c.targets[0]+1)+' 号'
+  if(c.kind==='save')return '使用解药 · '+(c.targets[0]+1)+' 号'
   return '<div class="center">'+ic(icons[c.kind]||'info',22)+'<b>'+esc(e.text)+'</b></div>'+
    (c.reason?'<small>'+esc(c.reason)+'</small>':'')
  }
@@ -93,6 +106,12 @@ const wolf=(()=>{
   layer=document.createElement('div')
   layer.className='wolfLayer'
   const box=table.getBoundingClientRect()
+  if(kind==='speech'){
+   document.body.append(layer)
+   ring(e.seat,kind)
+   timer=setTimeout(play,beat.fade/rate())
+   return
+  }
   layer.innerHTML='<div class="wolfBanner">'+showEvent(e)+'</div>'
   document.body.append(layer)
   const banner=layer.firstChild
@@ -114,18 +133,29 @@ const wolf=(()=>{
   if(lobby||room?.mode!=='wolf'||!$('.theatre')||cursor!==null)return reset()
   const id=[room.id,data.access,room.my_seat,view,room.god].join('/')
   const count=room.events.length
+  const models=Array.from(document.querySelectorAll('.seatMeta .seatModel'))
+  const steady=!fresh&&scope===id&&!document.hidden&&rate()
+  if(steady&&lastStage!==room.stage&&room.stage==='night')animate($('.night'),[{opacity:.5},{opacity:1}],beat.seat)
+  if(steady&&lastModels.length===models.length)models.forEach((el,i)=>{
+   if(lastModels[i]!==el.textContent)animate(el,[{opacity:.2},{opacity:1}],beat.seat)
+  })
+  lastStage=room.stage
+  lastModels=models.map(el=>el.textContent)
   if(fresh||scope!==id||seen>count||document.hidden||room.error||!rate()){
    cancel()
   }else if(count>seen){
-   queue.push(...room.events.slice(seen).filter(e=>e.cue))
+   queue.push(...room.events.slice(seen).filter(e=>e.cue&&e.cue.kind!=='identity'))
    if(queue.length>4)queue=queue.slice(-3)
    if(!current)play()
   }
   scope=id
   seen=count
  }
- document.addEventListener('visibilitychange',cancel)
+ document.addEventListener('visibilitychange',()=>{
+  cancel()
+  if(document.hidden&&room?.mode==='wolf'&&room.my_seat!=null&&modal.open&&$('.identityFace'))modal.close()
+ })
  window.addEventListener('resize',cancel)
  reduce.addEventListener('change',cancel)
- return {reset,sync,preferences,speed,label,tally}
+ return {text,reset,sync,preferences,speed,label,tally,order}
 })()

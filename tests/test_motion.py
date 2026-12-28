@@ -26,7 +26,7 @@ class Motion(unittest.TestCase):
         r=match()
         r.update(queue=[0],stage="day")
         engine.accept(r,dict(text="票型　1 → 2"))
-        self.assertFalse(cues(r))
+        self.assertEqual([c["kind"] for c in cues(r)],["speech"])
         r.update(queue=[0],stage="vote")
         play(r,8)
         self.assertEqual(cues(r)[-1]["kind"],"reveal")
@@ -81,3 +81,33 @@ class Motion(unittest.TestCase):
         w.resolve(r,r["alive"],"天亮","day",r["alive"])
         self.assertEqual([c["kind"] for c in cues(r)],["dawn","finish"])
         self.assertIn("平局",r["result"])
+
+    def test_night_projection(self):
+        from copy import deepcopy
+        r=match(12)
+        for choice in (10,10,10,10):
+            play(r,choice)
+        other=deepcopy(r)
+        play(r,1)
+        play(other,2)
+        self.assertEqual(engine.public_room(r,"watch"),engine.public_room(other,"watch"))
+        self.assertFalse(cues(r))
+        self.assertEqual(cues(r,"god")[-1]["targets"],[0])
+        self.assertEqual(cues(other,"god")[-1]["targets"],[1])
+        play(r,1)
+        play(other,11)
+        self.assertEqual(cues(r,"god")[-1]["targets"],[9])
+        self.assertEqual(cues(other,"god")[-1]["targets"],[9])
+        self.assertEqual(cues(r,"god")[-1]["kind"],"save")
+        self.assertEqual(cues(other,"god")[-1]["kind"],"poison")
+        self.assertFalse(cues(r))
+        self.assertFalse(cues(other))
+        self.assertNotIn("targets",str(engine.visible(r,8)))
+
+    def test_speech_stays_speech(self):
+        r=match()
+        r.update(stage="day",queue=[0,2])
+        engine.accept(r,dict(text="我开枪，3 号出局"))
+        self.assertEqual(cues(r)[-1]["kind"],"speech")
+        self.assertEqual(engine.public_room(r,"watch")["speakers"],[2])
+        self.assertIn(2,r["alive"])

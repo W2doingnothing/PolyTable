@@ -319,6 +319,8 @@ def public_room(r, access, view="self"):
         payload["hands"]=[h[:] for h in r["hands"]]
     if r["mode"]=="wolf":
         payload.update(board=r["board"],sheriff=r.get("sheriff"),rules=werewolf.rules(r))
+        if r["stage"] in ("day","polar","campaign","runoff","farewell"):
+            payload["speakers"]=actors[:]
     if r["mode"]=="debate":
         choices=r.get("support",{})
         payload.update(support=[list(choices.values()).count(k) for k in (0,1)],myVote=choices.get(access,-1))
