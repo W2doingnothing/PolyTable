@@ -81,7 +81,7 @@ def check_win(r):
     count = sum(role in PACK for role in live)
     win = r["board"]["win"]
     if not live:
-        finish(r, "全员出局 · 平局")
+        finish(r, "全员出局 · 平局", "连锁结算后无人存活")
         return True
     if count:
         if win == PARITY and count*2 < len(live):
@@ -91,7 +91,11 @@ def check_win(r):
         if win == CITY and count != len(live):
             return False
     r["winners"] = [i for i,role in enumerate(r["roles"]) if (role in PACK) == bool(count)]
-    finish(r, "狼人胜利" if count else "好人胜利")
+    reason="狼队全部出局"
+    if count:
+        reason={CITY:"好人全部出局",PARITY:"狼队人数达到存活半数",
+                EDGE:"平民全部出局" if CIVIL not in live else "神职全部出局"}[win]
+    finish(r, "狼人胜利" if count else "好人胜利",reason)
     return True
 
 
@@ -197,6 +201,9 @@ def decide_knife(r, i, target, text):
 def resolve(r, dead, message, after, poisoned=(), blast=False, kind=None, **facts):
     dead = sorted(set(dead))
     r.update(alive=[j for j in r["alive"] if j not in dead], after=after, pending={}, tied=[])
+    if after=="day" and kind is None:
+        kind="dawn"
+        facts["targets"]=dead[:]
     add(r, -1, message, kind=kind, **facts)
     r["farewell"] = dead if (not blast and r["board"]["size"] != QUICK and
                              (after == "night" or r["turn"] == 1)) else []
@@ -294,14 +301,16 @@ def accept(r, action, text):
     elif stage=="badge":
         target=action["target"]
         r["sheriff"]=target-1 if target else None
-        add(r,-1,f"警徽移交 {target} 号" if target else "警徽撕毁")
+        add(r,-1,f"警徽移交 {target} 号" if target else "警徽撕毁",
+            kind="badge",source=i,targets=[target-1] if target else [])
         after_deaths(r)
     elif stage=="direction":
         sheriff.order(r,action["target"])
     elif "blast" in action:
         target=action["blast"]
         dead=[i]+([target-1] if target else [])
-        resolve(r,dead,f"{i+1} 号自爆"+(f"带走 {target} 号" if target else ""),"night",blast=True)
+        resolve(r,dead,f"{i+1} 号自爆"+(f"带走 {target} 号" if target else ""),"night",blast=True,
+                kind="blast",source=i,targets=dead)
     elif stage == "night":
         act_night(r,i,action["target"],text)
     elif stage == "shot":
@@ -310,7 +319,8 @@ def accept(r, action, text):
             r["alive"].remove(target-1)
             if r["roles"][target-1] in (HUNTER,KING):
                 r["queue"].append(target-1)
-        add(r,-1,r["roles"][i]+(f"带走 {target} 号" if target else "放弃开枪"))
+        add(r,-1,r["roles"][i]+(f"带走 {target} 号" if target else "放弃开枪"),
+            kind="shot",source=i,targets=[target-1] if target else [])
         if not r["queue"] or not r["alive"]:
             after_deaths(r)
     elif stage == "farewell":

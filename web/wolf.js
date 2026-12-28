@@ -63,6 +63,27 @@ const wolf=(()=>{
   animate(circle,kind==='reveal'?[{transform:'rotateY(90deg)'},{transform:'rotateY(0)'}]:
    [{transform:'scale(.82)',opacity:0},{transform:'scale(1.15)',opacity:1},{transform:'scale(1)'}],beat.seat,delay)
  }
+ const icons={elect:'spark',badge:'spark',shot:'swords',dawn:'moon',blast:'spark',finish:'check',direction:'arrow',reveal:'eye'}
+ function showEvent(e){
+  const c=e.cue
+  if(c.kind==='votes')return tally(e,true)
+  return '<div class="center">'+ic(icons[c.kind]||'info',22)+'<b>'+esc(e.text)+'</b></div>'+
+   (c.reason?'<small>'+esc(c.reason)+'</small>':'')
+ }
+ function travel(c){
+  const from=seatBox(c.source),to=seatBox(c.targets?.find(j=>j!==c.source))
+  if(!from)return
+  ring(c.source,c.kind)
+  if(!to||$('.theatre').clientWidth<660)return
+  const x=from.left+from.width/2,y=from.top+from.height/2
+  const u=to.left+to.width/2,v=to.top+to.height/2
+  const bend=Math.abs(x-u)<from.width?(x>innerWidth/2?-1:1)*from.width:0
+  const arc=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  arc.classList.add('wolfArc',c.kind)
+  arc.innerHTML='<path d="M'+x+' '+y+' Q'+((x+u)/2+bend)+' '+((y+v)/2-from.height)+' '+u+' '+v+'" pathLength="1" stroke-dasharray=".2 .8" opacity="0"/>'
+  layer.append(arc)
+  animate(arc.firstChild,[{strokeDashoffset:.2,opacity:0},{opacity:1,offset:.18},{opacity:1,offset:.8},{strokeDashoffset:-1,opacity:0}],beat.seat)
+ }
  function play(){
   layer?.remove()
   current=queue.shift()
@@ -72,14 +93,22 @@ const wolf=(()=>{
   layer=document.createElement('div')
   layer.className='wolfLayer'
   const box=table.getBoundingClientRect()
-  layer.innerHTML='<div class="wolfBanner">'+(kind==='votes'?tally(e,true):esc(e.text))+'</div>'
+  layer.innerHTML='<div class="wolfBanner">'+showEvent(e)+'</div>'
   document.body.append(layer)
   const banner=layer.firstChild
   Object.assign(banner.style,{left:box.left+box.width/2+'px',top:box.top+box.height/2+'px'})
   animate(banner,[{opacity:0},{opacity:1}],beat.fade)
   for(const bar of banner.querySelectorAll('.tallyRow i'))animate(bar,[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],beat.votes)
-  targets.forEach(i=>ring(i,kind))
-  timer=setTimeout(play,beat.hold/rate())
+  const c=e.cue
+  if(c.source!=null)travel(c)
+  targets.filter(i=>i!==c.source).forEach(i=>ring(i,kind,c.source!=null?beat.fade:0))
+  if(kind==='dawn')animate($('.night'),[{opacity:.4},{opacity:1}],beat.seat)
+  if(kind==='direction'&&c.order.length)ring(c.order[0],kind)
+  if(['elect','badge'].includes(kind)&&targets.length){
+   const badge=$('.sheriffMark')
+   if(badge)animate(badge,[{transform:'translateY(-12px) scale(.6)',opacity:0},{transform:'none'}],beat.seat)
+  }
+  timer=setTimeout(play,Math.min(beat.hold/rate(),beat.max/(queue.length+1)))
  }
  function sync(fresh){
   if(lobby||room?.mode!=='wolf'||!$('.theatre')||cursor!==null)return reset()
@@ -89,7 +118,7 @@ const wolf=(()=>{
    cancel()
   }else if(count>seen){
    queue.push(...room.events.slice(seen).filter(e=>e.cue))
-   if(queue.length*beat.hold/rate()>beat.max)queue=queue.slice(-1)
+   if(queue.length>4)queue=queue.slice(-3)
    if(!current)play()
   }
   scope=id

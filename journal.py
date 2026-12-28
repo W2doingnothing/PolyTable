@@ -30,6 +30,9 @@ def phase(r):
 
 # Only committed rule events can create cues. Seat references are zero-based.
 CUES = {
+    "signup": ("targets",), "withdraw": ("targets",), "elect": ("targets",),
+    "badge": ("source","targets"), "direction": ("order",), "dawn": ("targets",),
+    "shot": ("source","targets"), "blast": ("source","targets"), "finish": ("reason",),
     "votes": ("votes",), "tie": ("targets",), "exile": ("targets",),
     "reveal": ("targets",), "no_exile": (),
 }
@@ -56,8 +59,8 @@ def add(r, seat, text, audience=None, *, kind=None, **facts):
     r["events"].append(event)
 
 
-def finish(r, message):
-    add(r, -1, message)
+def finish(r, message, reason=None):
+    add(r, -1, message, kind="finish" if reason else None, reason=reason)
     r.pop("seat_notes",None)
     r.pop("deferred",None)
     r.update(stage="finished", queue=[], result=message, pending={}, error="")

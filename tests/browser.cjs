@@ -113,6 +113,14 @@ async function main(){
     await click(p,'motion')
     await click(p,'speed:normal')
     await p.evaluate(()=>sync(true))
+    await p.evaluate(()=>{
+      room.events.push({id:room.events.length+1,phase:'测试',seat:-1,text:'警徽移交 3 号',cue:{kind:'badge',source:9,targets:[2]}})
+      room.sheriff=2
+      render()
+      window.badgeCheck=[document.querySelectorAll('.wolfArc.badge').length,document.querySelectorAll('.wolfRing.badge').length]
+    })
+    assert.deepEqual(await p.evaluate(()=>badgeCheck),[1,2])
+    await p.evaluate(()=>sync(true))
     // End wolf fixtures
     for(const perspective of ['self','all']){
       await click(p,'view')

@@ -43,3 +43,41 @@ class Motion(unittest.TestCase):
         for _ in range(16):
             play(r,0)
         self.assertEqual([c["kind"] for c in cues(r)],["votes","no_exile"])
+
+    def test_sealed_election(self):
+        from test_boards import speeches
+        r=match()
+        for choice in (10,10,10,10,1,0):
+            play(r,choice)
+        self.assertFalse(cues(r))
+        for i in range(12):
+            play(r,int(i==9))
+            self.assertNotIn("dawn",str(cues(r)))
+        speeches(r)
+        play(r,0)
+        play(r,3)
+        effects=cues(reopen(r))
+        self.assertEqual([e["kind"] for e in effects if e["kind"]!="speech"],
+                         ["signup","withdraw","elect","dawn","badge"])
+        self.assertEqual(effects[-2]["targets"],[9])
+        self.assertEqual(effects[-1]["source"],9)
+        self.assertEqual(effects[-1]["targets"],[2])
+
+    def test_shots_and_finish(self):
+        import werewolf as w
+        for target in (0,1):
+            r=match(special=w.KING)
+            r.update(alive=[0,6,8,9])
+            w.resolve(r,[6],"天亮","day")
+            play(r,target)
+            if target:
+                self.assertFalse(r["result"])
+                r=reopen(r)
+                play(r,9)
+            self.assertEqual(cues(r)[-1]["kind"],"finish")
+            self.assertEqual(cues(r)[1]["targets"],[0] if target else [])
+            self.assertEqual(r["result"],"好人胜利" if target else "狼人胜利")
+        r=match()
+        w.resolve(r,r["alive"],"天亮","day",r["alive"])
+        self.assertEqual([c["kind"] for c in cues(r)],["dawn","finish"])
+        self.assertIn("平局",r["result"])

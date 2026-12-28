@@ -1,7 +1,7 @@
 """Before-dawn elections. The sealed night result stays in the match until closure."""
 from collections import Counter
 
-from journal import add
+from journal import add, ballots
 
 BALLOTS = {"elect", "reelect"}
 SECRET = BALLOTS | {"signup", "withdraw"}
@@ -33,7 +33,8 @@ def options(r):
 
 def elect(r, winner=None):
     r["sheriff"]=winner
-    add(r,-1,"本局无警长" if winner is None else f"{winner+1} 号当选警长")
+    add(r,-1,"本局无警长" if winner is None else f"{winner+1} 号当选警长",
+        kind="elect",targets=[] if winner is None else [winner])
     return r.pop("sealed")
 
 
@@ -53,7 +54,7 @@ def advance(r,i,choice,text):
     if stage=="signup":
         r["candidates"]=[j for j in r["alive"] if votes[str(j)]]
         r["electors"]=[j for j in r["alive"] if not votes[str(j)]]
-        add(r,-1,"上警 · "+list_seats(r["candidates"]))
+        add(r,-1,"上警 · "+list_seats(r["candidates"]),kind="signup",targets=r["candidates"][:])
         if not r["candidates"]:
             return elect(r)
         r.update(stage="campaign",queue=r["candidates"].copy())
@@ -61,7 +62,7 @@ def advance(r,i,choice,text):
         r.update(stage="withdraw",queue=r["candidates"].copy())
     elif stage=="withdraw":
         r["candidates"]=[j for j in r["candidates"] if not votes[str(j)]]
-        add(r,-1,"留在警上 · "+list_seats(r["candidates"]))
+        add(r,-1,"留在警上 · "+list_seats(r["candidates"]),kind="withdraw",targets=r["candidates"][:])
         if len(r["candidates"])<=1:
             return elect(r,next(iter(r["candidates"]),None))
         if not r["electors"]:
@@ -70,7 +71,8 @@ def advance(r,i,choice,text):
     elif stage=="runoff":
         r.update(stage="reelect",queue=r["electors"].copy())
     else:
-        add(r,-1,"警长票型　"+"　".join(f"{int(k)+1} → "+(str(v) if v else "弃票") for k,v in votes.items()))
+        add(r,-1,"警长票型　"+"　".join(f"{int(k)+1} → "+(str(v) if v else "弃票") for k,v in votes.items()),
+            kind="votes",votes=ballots({k:v-1 for k,v in votes.items()}))
         counts=Counter(v-1 for v in votes.values() if v)
         tied=[j for j,c in counts.items() if c==max(counts.values())]
         if len(tied)==1:
@@ -85,5 +87,5 @@ def order(r,choice):
     n=len(r["seats"])
     sign=1 if choice==1 else -1
     lineup=sorted(r["alive"],key=lambda j:((j-lead)*sign)%n or n)
-    add(r,-1,"发言顺序 · "+list_seats(lineup))
+    add(r,-1,"发言顺序 · "+list_seats(lineup),kind="direction",order=lineup[:])
     r.update(stage="day",queue=lineup)
