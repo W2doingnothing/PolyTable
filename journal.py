@@ -28,11 +28,31 @@ def phase(r):
     return prefix + STAGES[r["stage"]]
 
 
-def add(r, seat, text, audience=None):
+# Only committed rule events can create cues. Seat references are zero-based.
+CUES = {
+    "votes": ("votes",), "tie": ("targets",), "exile": ("targets",),
+    "reveal": ("targets",), "no_exile": (),
+}
+
+
+def cue(event):
+    value=event.get("cue",{})
+    kind=value.get("kind")
+    if kind in CUES:
+        return {k:value[k] for k in ("kind","day","stage",*CUES[kind]) if k in value}
+
+
+def ballots(votes, sheriff=None):
+    return [[int(i),j,0 if j<0 else 3 if int(i)==sheriff else 2] for i,j in votes.items()]
+
+
+def add(r, seat, text, audience=None, *, kind=None, **facts):
     event = dict(seat=seat, text=text, time=datetime.now().strftime("%H:%M"), phase=phase(r),
                  step=r["step"], audience=audience, alive=list(r["alive"]))
     if seat >= 0 and r.get("club"):
         event["credit"] = r["seats"][seat]["model"]
+    if kind:
+        event["cue"]=dict(kind=kind,day=r["turn"],stage=r["stage"],**facts)
     r["events"].append(event)
 
 

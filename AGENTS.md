@@ -63,3 +63,4 @@
 - ballots.wave 处理独立 AI 密投。按同一阶段分别准备授权输入，先预留，再发请求，逐票持久化，按顺序消费。tests/test_ballots.py 覆盖缺票续局、取消和多笔中断。
 - transport.make_app 处理 HTTP、WS 与来源校验。handoff.apply 是交接共用入口，导演临时权限由 sharing.Invitations 管理。ports.captions 仅从已投影事件取字幕，预留 VoicePort。新增授权须同步测试过期与重发。
 - growth.public_history 只读同房已结算公开战果。growth.review_team 以独立角色资料生成复盘，逐席核对版本、保存并去重。公开大厅提示不得包含私聊。
+- journal.cue 与 engine.visible 按受众给狼人杀事件追加可选的类型化事实。web/wolf.js 仅消费投影，web/wolf.css 复用暗色变量。tests/test_motion.py 和 tests/browser.cjs 验证保密、计票与播放。新增 JS 运行 node --check web/wolf.js。

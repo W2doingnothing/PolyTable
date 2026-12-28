@@ -3,7 +3,7 @@ from collections import Counter
 import secrets
 import sheriff
 
-from journal import add, check, finish
+from journal import add, check, finish, ballots
 
 WOLF, CIVIL = "狼人", "平民"
 SEER, WITCH, HUNTER, IDIOT, GUARD = "预言家", "女巫", "猎人", "白痴", "守卫"
@@ -194,10 +194,10 @@ def decide_knife(r, i, target, text):
         r["queue"].insert(0, team[(r["turn"]-1) % len(team)])
 
 
-def resolve(r, dead, message, after, poisoned=(), blast=False):
+def resolve(r, dead, message, after, poisoned=(), blast=False, kind=None, **facts):
     dead = sorted(set(dead))
     r.update(alive=[j for j in r["alive"] if j not in dead], after=after, pending={}, tied=[])
-    add(r, -1, message)
+    add(r, -1, message, kind=kind, **facts)
     r["farewell"] = dead if (not blast and r["board"]["size"] != QUICK and
                              (after == "night" or r["turn"] == 1)) else []
     shooters = [j for j in dead if r["roles"][j] in (HUNTER,KING) and j not in poisoned and not blast]
@@ -266,21 +266,22 @@ def settle(r, stage):
         if n>=0:
             counts[n]+=3 if int(voter)==r.get("sheriff") else 2
     top = [n for n,c in counts.items() if c == max(counts.values())]
-    add(r,-1,"票型　"+"　".join(f"{int(i)+1}"+("（警长 1.5）" if int(i)==r.get("sheriff") else "")+" → "+(str(n+1) if n>=0 else "弃票") for i,n in votes.items()))
+    add(r,-1,"票型　"+"　".join(f"{int(i)+1}"+("（警长 1.5）" if int(i)==r.get("sheriff") else "")+" → "+(str(n+1) if n>=0 else "弃票") for i,n in votes.items()),
+        kind="votes",votes=ballots(votes,r.get("sheriff")))
     r["pending"] = {}
     voters = [j for j in r["alive"] if j not in top and j != r["exposed"]]
     if len(top) == 1:
         j = top[0]
         if r["roles"][j] == IDIOT:
             r["exposed"] = j
-            resolve(r,[],f"{j+1} 号翻牌为白痴，保留发言权，失去投票权","night")
+            resolve(r,[],f"{j+1} 号翻牌为白痴，保留发言权，失去投票权","night",kind="reveal",targets=top)
         else:
-            resolve(r,top,f"{j+1} 号被放逐","night")
+            resolve(r,top,f"{j+1} 号被放逐","night",kind="exile",targets=top)
     elif top and stage == "vote" and voters:
-        add(r,-1,"平票，请并列者补充发言")
+        add(r,-1,"平票，请并列者补充发言",kind="tie",targets=top)
         r.update(stage="polar", queue=top.copy(), tied=top)
     else:
-        resolve(r,[], "本日无人被放逐","night")
+        resolve(r,[], "本日无人被放逐","night",kind="no_exile")
 
 
 def accept(r, action, text):

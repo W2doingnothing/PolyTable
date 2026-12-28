@@ -8,7 +8,7 @@ import billing
 import clash
 import werewolf
 from werewolf import wolves, night, settle, check_win
-from journal import phase, add, finish, check
+from journal import phase, add, finish, check, cue
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
 
@@ -85,6 +85,8 @@ def visible(r, seat=-1, god=False, credits=False):
             continue
         result.append(dict(id=len(result)+1, private=private, alive=e.get("alive",r["alive"]), **{
             k:e[k] for k in ("seat","text","time","phase")}))
+        if r["mode"]=="wolf" and (facts:=cue(e)):
+            result[-1]["cue"]=facts
         if credits and "credit" in e:
             result[-1]["credit"]=e["credit"]
             if e.get("executed"):

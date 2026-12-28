@@ -31,6 +31,7 @@ function problem(message){
  else note(message)
 }
 function login(message=''){
+ wolf.reset()
  document.body.classList.remove('clean');clearInterval(hunterTimer);clearPortraits();modal.close();sessionStorage.removeItem(tokenKey)
  data={};room=null;clubId='';lobby=false;draft='';roomId='';rev=-1;cursor=null;view='self'
  document.body.dataset.v=0
@@ -44,6 +45,7 @@ async function api(path,payload){
  return value
 }
 function disconnect(){
+ wolf.reset()
  clientId++;clearTimeout(again);if(ws)ws.close();ws=null;online=false
 }
 async function sync(fresh=false){
@@ -118,7 +120,7 @@ function sidebar(){
  return `<aside class="rooms col">${host()?menu():'<h2>共享房间</h2><p class="room cut">'+esc(room.title)+'</p><div class="fill"></div>'}<div class="footuser row">${av(-1,36)}<div class="fill"><b>${host()?'本地房主':accessLabel()}</b><div class="small">${host()?'本机存档':'局域网连接'}</div></div>${host()?tool('models','settings','模型库'):''}</div></aside>`
 }
 function switcher(){
- return textbtn('details','people','成员')+
+ return textbtn('details','people','成员')+(room.mode==='wolf'?bt('motion','动效','textbtn'):'')+
  (room.reveal?textbtn('view','eye',room.god?'全知':view==='self'?'公开':'席位'):'')
 }
 const lines=()=>cursor===null?room.events:room.events.slice(0,cursor)
@@ -135,6 +137,7 @@ function modelTag(i,credit){
 }
 function message(e){
  const i=e.seat
+ if(e.cue?.kind==='votes')return wolf.tally(e)
  if(i===-1)return `<div class="announcement ${e.private?'secret':''}">${esc(e.text)}</div>`
  const s=room.seats[i]
  return `<article class="msg ${i<0?'own':''}">${s?bt('person:'+i,face(s,42),'personbtn','查看成员'):av(-1,34)}<div class="fill"><div class="row meta"><b class="cut">${esc(author(i))}</b>${modelTag(i,e.executed||e.credit)}<time>#${e.id} · ${e.time}</time>${s&&room.mayChat?tool('mention:'+i,'reply','点名回应','reply'):''}</div><p>${e.private?'<strong>私密 · </strong>':''}${esc(e.text)}</p></div></article>`
@@ -227,7 +230,7 @@ function stage(){
  const seats=room.seats.map((s,i)=>{
   const [x,y]=positions[n]?.[i]||position(n,i)
   const alive=cursor===null?s.alive:e?.alive?.includes(i)
-  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${room.my_seat===i?'我 · ':''}${room.sheriff===i&&cursor===null?'警长 · ':''}${alive?esc(s.name):'出局'}${s.role?' · '+s.role:''}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
+  return `<div class="seat ${e?.seat===i?'active':''} ${alive?'':'dead'}" style="--x:${x}%;--y:${y}%;--col:${i%2?3:1};--row:${1+Math.floor(i/2)}">${bt('person:'+i,face(s,88)+'<span class="num">'+(i+1)+'</span>','',esc('查看 '+s.name+' 的资料'))}<div class="seatMeta"><div class="nameplate cut">${room.my_seat===i?'我 · ':''}${room.sheriff===i&&cursor===null?'警长 · ':''}${room.mode==='wolf'?wolf.label(s,alive):(alive?esc(s.name):'出局')+(s.role?' · '+s.role:'')}</div>${seatModel(i)}</div>${room.mode==='clash'&&cursor===null?'<small class="life">体力 '+s.hp+(s.shield?' · 有盾':'')+' · 伤害 '+s.damage+'</small>':''}</div>`
  }).join('')
  return `<main class="scene c"><section class="theatre"><div class="night">${night}</div><div class="stagebar spread"><div class="fill"><div class="row">${switcher()}</div><h1>${esc(room.title)}</h1></div>${bt('log',ic('list')+'记录','btn glass')}</div>
  <div class="orbitspace"><div class="orbit ${n===6?'six':''} seats${n} ${n>6?'many':''}" style="--rows:${Math.ceil(n/2)}">${seats}<div class="quote ${data.running?'playing':''}"><div class="wave">${[6,12,9,18,12,21,15,8,14,10,5].map((h,j)=>`<i style="--h:${h}px;--d:-${j*.23}s"></i>`).join('')}</div><b class="gold">${room.error&&cursor===null?'行动已暂停':e?esc(author(e.seat)):'准备就绪'}</b>${room.error&&cursor===null?errorBox():'<p>'+esc(e?.text||'开始后将在这里显示发言')+'</p>'}<span class="small">${esc(status())}</span></div></div></div>
@@ -257,6 +260,7 @@ function render(fresh=false){
  document.body.dataset.v=room?layout:0
  app.innerHTML=header()+((lobby||!room)&&host()?lobbyView():[chat,compare,stage][layout]())
  showHunterWait()
+ wolf.sync(fresh)
  const el=$('.stream,.sheet')
  if(el)el.scrollTop=fresh?(layout===1?0:el.scrollHeight):bottom?el.scrollHeight:top
  if(typing&&$('main textarea')){const t=$('main textarea');t.focus();t.setSelectionRange(selection,selection)}
@@ -495,6 +499,8 @@ async function dispatch(key){
  case 'support':await change('support',{side:room.myVote===i?-1:i});note('支持票仅表示偏好，不影响裁判评分');break
  case 'room':lobby=false;modal.close();roomId=arg;view='self';await sync(true);break
  case 'rooms':roomDirectory();break
+ case 'motion':wolf.preferences();break
+ case 'speed':wolf.speed(arg);break
  case 'clean':{
   const active=document.body.classList.toggle('clean')
   $(active?'.returnControls':'.deck [data-act=clean]')?.focus({preventScroll:true})

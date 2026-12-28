@@ -122,7 +122,7 @@ def make_app(talk,lan,origin):
 
     @app.get("/{asset}")
     async def assets(asset:str):
-        if asset not in ("ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js","ledger.js","growth.js","activities.js",
+        if asset not in ("wolf.js","wolf.css","ui.js","style.css","app.js","characters.js","club.js","club.css","portraits.js","boards.js","ledger.js","growth.js","activities.js",
                           *(f"logo-{key}.svg" for key in clubs.LOGOS)):
             raise HTTPException(404)
         return FileResponse(ROOT/asset)
