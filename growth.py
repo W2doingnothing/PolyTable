@@ -87,17 +87,21 @@ def audit(g,cid,what,key):
                                              character=cid,action=what,id=key))
 
 
+def revoke_book(b,source):
+    b["notes"]=[x for x in b["notes"] if x["source"]!=source]
+    b["changes"]=[x for x in b["changes"] if x["source"]!=source]
+    b["processed"]=[v for v in b["processed"] if v!=source]
+    last={}
+    for item in b["changes"]:
+        k=item["field"]
+        item["before"]=last.get(k,"")
+        if not item.get("undone"):
+            last[k]=item["value"]
+
+
 def revoke(g,source):
     for cid,b in g.get("journals",{}).items():
-        b["notes"]=[x for x in b["notes"] if x["source"]!=source]
-        b["changes"]=[x for x in b["changes"] if x["source"]!=source]
-        b["processed"]=[v for v in b["processed"] if v!=source]
-        last={}
-        for item in b["changes"]:
-            k=item["field"]
-            item["before"]=last.get(k,"")
-            if not item.get("undone"):
-                last[k]=item["value"]
+        revoke_book(b,source)
         audit(g,cid,"来源移除",source)
 
 
@@ -134,10 +138,12 @@ def recall(g,r,i):
     people={s["character"]:s["name"] for s in r["seats"]}
     result=[profile(b)] if profile(b) else []
     remaining=BUDGET
-    notes=sorted(reversed(b["notes"]),key=lambda x:(x["peer"] in people,x["importance"],
+    notes=sorted(reversed(b["notes"]),key=lambda x:(x["importance"],bool(x.get("category") or x["peer"] in people),
                  x.get("game")==r["mode"]),reverse=True)
     for row in notes:
         data={k:row[k] for k in Reflection.model_fields if row.get(k) not in (None,"") and k not in PROFILE}
+        if row.get("category"):
+            data["性质"]=row["category"]+" · 仅代表过往，座号和身份不沿用"
         if row["peer"]:
             if row["peer"] not in people:
                 continue
@@ -194,6 +200,8 @@ def edit(g,cid,d):
                     key=secrets.token_hex(8)
                     row=dict(id=key,source="",locked=False)
                     b["notes"].append(row)
+                if row.get("category"):
+                    row.update(category="房主修订",refs=[])
                 row.update(value,peer=peer,importance=d["importance"])
     audit(g,cid,op,key)
 
@@ -212,6 +220,20 @@ def reflection_request(g,r,i,peer,b):
                  "各160字内。仅对指定 peer 可附 tag 关系标签及 trust、affinity、threat、synergy 整数 -5 至5。"
                  "证据不足留空，不要输出推理过程或隐藏身份。"),
             dict(role="user",content=json.dumps(evidence,ensure_ascii=False))]
+
+
+def record(g,r,cid,value,peer="",**metadata):
+    b=book(g,cid)
+    source=r["id"]
+    check(source not in b["processed"],"该席已复盘")
+    row=dict(value,id=secrets.token_hex(8),importance=3,locked=False,peer=peer,source=source,game=r["mode"],**metadata)
+    b["notes"].append(row)
+    b["processed"].append(source)
+    if len(b["processed"])%b["every"]==0:
+        for k in PROFILE:
+            if value[k] and k not in b["locks"]:
+                update(b,k,value[k],"赛后复盘",source)
+    audit(g,cid,"复盘",source)
 
 
 async def reflect(app,g,cid,d):
@@ -238,14 +260,7 @@ async def reflect(app,g,cid,d):
     value=Reflection.model_validate(raw).model_dump()
     check(app.directory.items[g["id"]]["revision"]==g["revision"] and app.rooms.get(source) is r,
           "资料或来源已变化，已丢弃迟到结果")
-    row=dict(value,id=secrets.token_hex(8),importance=3,locked=False,peer=peer,source=source,game=r["mode"])
-    b["notes"].append(row)
-    b["processed"].append(source)
-    if len(b["processed"])%b["every"]==0:
-        for k in PROFILE:
-            if value[k] and k not in b["locks"]:
-                update(b,k,value[k],"赛后复盘",source)
-    audit(g,cid,"复盘",source)
+    record(g,r,cid,value,peer)
     return True
 
 

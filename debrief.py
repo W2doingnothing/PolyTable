@@ -5,6 +5,7 @@ import json
 from pydantic import Field, StrictBool, StrictInt
 import billing
 import ledger
+import lessons
 import providers
 import werewolf
 from engine import Spec, check
@@ -22,6 +23,8 @@ class Options(Spec):
     night: StrictBool=True
     pack: StrictBool=False
     global_review: StrictBool=True
+    learn: StrictBool=True
+    relations: StrictBool=True
     budget: float=Field(0,ge=0,le=1000000)
 
 
@@ -119,6 +122,38 @@ async def analyze(app,g,r,d,state,opt,facts):
     state.update(points=points,analyst=label)
 
 
+async def learn(app,g,r,d,opt,facts):
+    check(opt.learn,"请先启用角色独立反思")
+    todo=[s for s in lessons.roster(g,r) if s["ai"] and not s["done"]]
+    target=d.get("seat")
+    if target is not None:
+        check(type(target) is int,"无效席位")
+        todo=[s for s in todo if s["seat"]==target]
+    check(todo,"没有待复盘的 AI 席位")
+    costs=[]
+    for s in todo:
+        i,label=s["seat"],s["model"]
+        msg=messages(*lessons.request(g,r,i,opt,facts))
+        model,cost=prepare(app,r,label,msg,lessons.OUTPUT)
+        costs.append(cost)
+        if d["op"]=="quote":
+            continue
+        check(len(todo)==1 and d.get("label")==label,"请按预估的模型逐席确认")
+        if model:
+            answer=await app.auxiliary(g["id"],model,msg,"角色反思",maximum=lessons.OUTPUT,
+                                       review=(r["id"],opt.budget))
+            lesson=lessons.Lesson.model_validate_json(answer).model_dump()
+            validate_refs([lesson,*lesson["impressions"]],facts)
+            for item in lesson["impressions"]:
+                check(any("seat" in facts["events"][ref-1] for ref in item["refs"]),
+                      "印象需要行为依据，不能仅凭身份或胜负")
+        else:
+            lesson=dict(note="演练记录 · "+r["result"],refs=[1],strategy="",impressions=[])
+        lessons.save(g,r,i,lesson,label,opt.relations and len(facts["events"])>1)
+    if d["op"]=="quote":
+        return dict(quote([s["model"] for s in todo],costs),seats=[s["seat"] for s in todo])
+
+
 async def command(app,d):
     key=d["club"]
     r=app.rooms.get(d["id"])
@@ -129,7 +164,7 @@ async def command(app,d):
     facts=material(group,r,opt)
     op=d["op"]
     if op=="read":
-        return dict(state=state,options=opt.model_dump(),facts=facts,spent=ledger.review_total(app.db,r["id"]),
+        return dict(state=state,roster=lessons.roster(group,r),options=opt.model_dump(),facts=facts,spent=ledger.review_total(app.db,r["id"]),
                     outcome=group.get("review_scope")=="outcome",revision=group["revision"])
     check(key not in app.plans and r["id"] not in app.running(),"请先暂停本房计划")
     check(d["revision"]==group["revision"],"资料已变化，请重新打开复盘")
@@ -138,9 +173,13 @@ async def command(app,d):
     if op=="settings":
         new=Options.model_validate(d["options"])
         check(not new.pack or new.night,"狼队原话需要开启夜间行动")
-        if state.get("points"):
-            check((new.roles,new.night,new.pack)==(opt.roles,opt.night,opt.pack),"修改材料前请先撤回报告")
+        if state.get("points") or any(n.get('category') for s in lessons.roster(g,r) for n in s['notes']):
+            check((new.roles,new.night,new.pack)==(opt.roles,opt.night,opt.pack),"修改材料前请先撤回关联复盘")
         state["options"]=new.model_dump()
+    elif op=="withdraw":
+        seat=d["seat"]
+        check(type(seat) is int and 1<=seat<=len(r["seats"]) and d.get("confirm") is True,"请确认撤回席位")
+        lessons.withdraw(g,r,seat)
     elif op=="undo":
         check(state.get("points"),"没有可撤回的分析")
         for k in ("points","analyst"):
@@ -149,7 +188,11 @@ async def command(app,d):
         check(op in ("quote","run") and (op=="quote" or d.get("confirm") is True),"请确认本次复盘")
         app.review_jobs.add(key)
         try:
-            result=await analyze(app,g,r,d,state,opt,facts)
+            if d["task"]=="learn":
+                result=await learn(app,g,r,d,opt,facts)
+            else:
+                check(d["task"]=="global","未知复盘方式")
+                result=await analyze(app,g,r,d,state,opt,facts)
             if result is not None:
                 return result
         finally:
@@ -159,4 +202,4 @@ async def command(app,d):
     app.directory.save_match(g,updated)
     app.rooms[r["id"]]=updated
     app.signal()
-    return {}
+    return {"revision":g["revision"]}

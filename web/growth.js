@@ -25,7 +25,7 @@ async function journalView(id){
  const reviews=[...games].reverse().map(x=>`<div class="spread"><span class="cut">${esc(x.title)} · ${x.won?'胜':'负'} · ${x.id.slice(-5)}</span>
  ${b.processed.includes(x.id)?'已复盘':bt('reflect:'+x.id,'独立复盘','btn outline')}</div>`).join('')
  const relations=Object.entries(peers).map(([key,x])=>`<p>${esc(memberName(key))} · 同桌 ${x.games} · 共胜 ${x.wins} · 投我 ${x.against} · 我投 ${x.by_me}</p>`).join('')
- const notes=[...b.notes].reverse().map(x=>`<div class="rule"></div><div class="small">${esc(title(x.source))} · 重要程度 ${x.importance}
+ const notes=[...b.notes].reverse().map(x=>`<div class="rule"></div><div class="small">${esc(title(x.source))} · ${esc(x.category||'记忆')} · 重要程度 ${x.importance}
  ${x.peer?' · '+esc(memberName(x.peer)):''} ${esc(x.tag)}</div><p>${esc(x.note)}</p>
  <div class="small">${Object.entries(attitudes).filter(([k])=>x[k]!=null).map(([k,t])=>t+' '+x[k]).join(' · ')}</div>
  <div class="row">${bt('lock:'+x.id,x.locked?'解锁':'锁定','textbtn')}${x.locked?'':bt('noteEdit:'+x.id,'编辑','textbtn')+bt('removeNote:'+x.id,'删除','textbtn')}</div>`).join('')

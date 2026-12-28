@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import engine
+import growth
 import ledger
 import server
 from test_polytable import setup
@@ -68,6 +69,65 @@ class Review(unittest.IsolatedAsyncioTestCase):
         self.room["result"]="手动结束"
         with self.assertRaises(ValueError):
             await self.call()
+
+    async def test_learn_and_recall(self):
+        self.group["members"][0]["model"]="sim"
+        cid,peer,other=[s["character"] for s in self.room["seats"][:3]]
+        growth.book(self.group,peer)["changes"].append(dict(field="style",value="别人的私密资料"))
+        sample=dict(note="核对票型",refs=[5],strategy="先听完",
+                    impressions=[dict(seat=2,note="易被说服",trust=-1,refs=[5]),
+                                 dict(seat=3,note="警觉",tag="老搭档",refs=[4])])
+        args=dict(task="learn",seat=1,label="sim")
+        with patch("providers.request") as request:
+            q=await self.call("quote",task="learn")
+            self.assertEqual(len(q["seats"]),9)
+            request.assert_not_called()
+            request.return_value=(json.dumps(sample),(123,456))
+            await self.call("run",**args)
+            prompt=str(request.call_args.args[1])
+            for secret in ("别人的私密资料","秘密词","无关私信"):
+                self.assertNotIn(secret,prompt)
+            with self.assertRaises(ValueError):
+                await self.call("run",**args)
+            self.assertEqual(request.call_count,1)
+        await self.app.shutdown()
+        self.app=server.Talk(self.tmp.name)
+        b=growth.book(self.group,cid)
+        self.assertEqual([n["peer"] for n in b["notes"]],["",peer,other])
+        self.group["members"][0]["model"]="demo"
+        seats=list(reversed(self.room["seats"]))
+        seats[-2]=dict(seats[-2],name="改名后")
+        next_game=dict(self.room,seats=seats)
+        recall=str(growth.recall(self.group,next_game,8))
+        self.assertIn("改名后",recall)
+        self.assertIn("核对票型",recall)
+        self.assertNotIn("核对票型",str(growth.recall(self.group,next_game,7)))
+        self.assertFalse(growth.recall(self.group,dict(next_game,club="other"),8))
+        self.assertNotIn("核对票型",str(self.app.snapshot("host",self.mid,"all")))
+        b["notes"][1]["locked"]=True
+        with self.assertRaisesRegex(ValueError,"锁定"):
+            await self.call("withdraw",seat=1)
+        b["notes"][1]["locked"]=False
+        await self.call("withdraw",seat=1)
+        self.assertFalse(growth.book(self.group,cid)["notes"])
+        await self.call("run",task="learn",seat=1,label="demo")
+        self.assertEqual(len(growth.book(self.group,cid)["notes"]),1)
+
+    async def test_invalid_impressions_and_resume(self):
+        await self.call("run",task="learn",seat=1,label="demo")
+        self.group["members"][1]["model"]="sim"
+        with patch("providers.request") as request:
+            for seat,ref in [(2,4),(0,4),(10,4),(1,99),(1,2)]:
+                answer=dict(note="不落盘",refs=[1],impressions=[dict(note="异常",refs=[ref],seat=seat)])
+                request.return_value=(json.dumps(answer),(12,34))
+                with self.assertRaises(ValueError):
+                    await self.call("run",task="learn",seat=2,label="sim")
+                self.assertNotIn("不落盘",str(self.group))
+            await self.call("settings",options=dict(relations=False))
+            request.return_value=('{"note":"仅个人经验","refs":[4]}',(12,34))
+            await self.call("run",task="learn",seat=2,label="sim")
+        self.assertEqual((await self.call("quote",task="learn"))["seats"],list(range(3,10)))
+        self.assertIn("仅个人经验",str(self.group))
 
     async def test_proof_and_budget(self):
         self.group["presenter"]="sim"

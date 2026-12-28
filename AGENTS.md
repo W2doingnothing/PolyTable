@@ -67,3 +67,4 @@
 - web/wolfHistory.js 负责投影内的历史导航和本地标记，按可见事件编号定位，回看时拒绝用当前警徽或模型补空。
 - tests/wolfBrowser.cjs 由 tests/browser.cjs 调用，通过 tests/wolf_fixture.py 使用回环和独立临时库验证票表。tests/test_boards.py 提供离线座次配对试跑。不得用实盘验证或输出令牌。
 - debrief.py 管理赛后材料、白泽报告和房主确认。web/debrief.js 复用牌桌弹窗。限额用 ledger.review_total，删除来源同步脱敏。
+- lessons.py 校验狼人杀经验和定向印象。growth.record 与 revoke_book 负责角色来源追溯，新增复盘入口与原简版共用 processed。
