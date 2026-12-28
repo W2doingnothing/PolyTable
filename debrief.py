@@ -6,6 +6,7 @@ from pydantic import Field, StrictBool, StrictInt
 import billing
 import ledger
 import lessons
+import review_chat
 import providers
 import werewolf
 from engine import Spec, check
@@ -23,6 +24,8 @@ class Options(Spec):
     night: StrictBool=True
     pack: StrictBool=False
     global_review: StrictBool=True
+    exchange: StrictBool=False
+    turns: StrictInt=Field(review_chat.DEFAULT_TURNS,ge=1,le=review_chat.MAX_TURNS)
     learn: StrictBool=True
     relations: StrictBool=True
     budget: float=Field(0,ge=0,le=1000000)
@@ -71,7 +74,7 @@ def material(g,r,opt):
                 if kind in ("propose","choose") and opt.pack:
                     text+=" · 狼队原话 "+e["text"]
                 add(e["phase"],text,seat=c["source"]+1)
-    return dict(table=table,events=rows)
+    return dict(table=table if len(rows)>1 else {},events=rows)
 
 
 def messages(task,facts):
@@ -154,6 +157,31 @@ async def learn(app,g,r,d,opt,facts):
         return dict(quote([s["model"] for s in todo],costs),seats=[s["seat"] for s in todo])
 
 
+async def discuss(app,g,r,d,state,opt,facts):
+    lines=state.setdefault("lines",[])
+    people=review_chat.lineup(g,lessons.roster(g,r),lines,opt,d.get("seat"))
+    costs=[]
+    for s in people:
+        msg=messages(*review_chat.request(s,facts,lines))
+        label=s["model"]
+        model,cost=prepare(app,r,label,msg,review_chat.OUTPUT)
+        costs.append(cost)
+        if d["op"]=="quote":
+            continue
+        check(len(people)==1 and d.get("label")==label,"请按预估的发言人逐席确认")
+        if model:
+            answer=await app.auxiliary(g["id"],model,msg,"桌边交流",maximum=review_chat.OUTPUT,
+                                       review=(r["id"],opt.budget))
+            point=Point.model_validate_json(answer).model_dump()
+            validate_refs([point],facts)
+        else:
+            ref=next((e["ref"] for e in facts["events"] if e.get("seat")==s["seat"]),1)
+            point=dict(text="演练 · 回看第 "+str(ref)+" 条证据。",refs=[ref])
+        lines.append(dict(s,**point))
+    if d["op"]=="quote":
+        return dict(quote([s["model"] for s in people],costs),seats=[s["seat"] for s in people])
+
+
 async def command(app,d):
     key=d["club"]
     r=app.rooms.get(d["id"])
@@ -164,7 +192,8 @@ async def command(app,d):
     facts=material(group,r,opt)
     op=d["op"]
     if op=="read":
-        return dict(state=state,roster=lessons.roster(group,r),options=opt.model_dump(),facts=facts,spent=ledger.review_total(app.db,r["id"]),
+        return dict(state=state,max_turns=review_chat.MAX_TURNS,batch=review_chat.BATCH,
+                    roster=lessons.roster(group,r),options=opt.model_dump(),facts=facts,spent=ledger.review_total(app.db,r["id"]),
                     outcome=group.get("review_scope")=="outcome",revision=group["revision"])
     check(key not in app.plans and r["id"] not in app.running(),"请先暂停本房计划")
     check(d["revision"]==group["revision"],"资料已变化，请重新打开复盘")
@@ -173,9 +202,15 @@ async def command(app,d):
     if op=="settings":
         new=Options.model_validate(d["options"])
         check(not new.pack or new.night,"狼队原话需要开启夜间行动")
-        if state.get("points") or any(n.get('category') for s in lessons.roster(g,r) for n in s['notes']):
+        check(new.turns>=len(state.get("lines",[])),"交流上限不能低于现有条数")
+        if state.get("points") or state.get("lines") or any(n.get('category') for s in lessons.roster(g,r) for n in s['notes']):
             check((new.roles,new.night,new.pack)==(opt.roles,opt.night,opt.pack),"修改材料前请先撤回关联复盘")
         state["options"]=new.model_dump()
+    elif op=="post":
+        review_chat.post(g,opt,state.setdefault("lines",[]),d["text"])
+    elif op=="undoLine":
+        check(state.get("lines") and d.get("confirm") is True,"请确认撤回末条交流")
+        state["lines"].pop()
     elif op=="withdraw":
         seat=d["seat"]
         check(type(seat) is int and 1<=seat<=len(r["seats"]) and d.get("confirm") is True,"请确认撤回席位")
@@ -188,7 +223,9 @@ async def command(app,d):
         check(op in ("quote","run") and (op=="quote" or d.get("confirm") is True),"请确认本次复盘")
         app.review_jobs.add(key)
         try:
-            if d["task"]=="learn":
+            if d["task"]=="discuss":
+                result=await discuss(app,g,r,d,state,opt,facts)
+            elif d["task"]=="learn":
                 result=await learn(app,g,r,d,opt,facts)
             else:
                 check(d["task"]=="global","未知复盘方式")

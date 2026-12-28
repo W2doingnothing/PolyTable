@@ -58,6 +58,8 @@ def request(g,r,i,opt,facts):
     me=growth.member(g,cid)
     data=dict(facts,me=i,persona=me.get("persona",""),
               profile=growth.profile(growth.book(g,cid)))
+    if r.get("winners"):
+        data["won"]=i-1 in r["winners"]
     if len(facts["events"])>1 and opt.roles:
         data["my_role"]=r["roles"][i-1]
     task=("你是 me 号。独立回看当时能知道什么、哪次识破或误判、下次如何验证。区分事后才揭晓的信息。"

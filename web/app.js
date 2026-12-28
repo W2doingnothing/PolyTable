@@ -645,6 +645,7 @@ async function submitForm(form){
  case 'program':case 'post':case 'organizer':await submitActivity(form,f);break
  case 'profile':case 'memoryNote':await saveJournal(form,f);break
  case 'disclosure':await change('disclosure',{...clubContext(),policy:{models:f.get('visibility'),ask:f.has('ask'),tell:f.has('tell')}});note('设置将从下局生效');break
+ case 'reviewPost':await debrief.run('post');break
  case 'reviewSettings':await debrief.run('settings');break
  case 'newClub':await openClub((await action('newClub',{name:f.get('name')})).club);break
  case 'character':await action('member',{...clubContext(),active:f.has('active'),seat:seatValue(f,'')});await sync();characterLibrary();break

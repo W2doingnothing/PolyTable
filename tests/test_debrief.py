@@ -129,6 +129,70 @@ class Review(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("quote",task="learn"))["seats"],list(range(3,10)))
         self.assertIn("仅个人经验",str(self.group))
 
+    async def test_chat_privacy_and_limits(self):
+        with self.assertRaises(ValueError):
+            await self.call("post",text="未授权")
+        self.room["seats"][1]["model"]="human"
+        self.group["members"][0]["model"]="sim"
+        cid=self.room["seats"][0]["character"]
+        growth.edit(self.group,cid,dict(op="write",values=dict(note="私有印象"),importance=3))
+        await self.call("settings",options=dict(exchange=True,turns=3))
+        await self.call("post",text="请回应票型")
+        q=await self.call("quote",task="discuss")
+        self.assertEqual(q["seats"],[1,3])
+        with self.assertRaises(ValueError):
+            await self.call("quote",task="discuss",seat=2)
+        args=dict(task="discuss",seat=1,label="sim")
+        rev=self.group["revision"]
+        with patch("providers.request") as request:
+            request.side_effect=TimeoutError()
+            with self.assertRaises(TimeoutError):
+                await self.call("run",**args)
+            self.assertEqual(self.group["revision"],rev)
+            request.side_effect=None
+            request.return_value=('{"text":"我误判了","refs":[5]}',(100,4))
+            await self.call("run",**args)
+            prompt=str(request.call_args.args[1])
+            self.assertIn("请回应票型",prompt)
+            for secret in ("私有印象","秘密词","无关私信"):
+                self.assertNotIn(secret,prompt)
+            with self.assertRaises(ValueError):
+                await self.call("run",revision=rev,**args)
+            self.assertEqual(request.call_count,2)
+        self.assertNotIn("我误判了",str(self.app.snapshot("host",self.mid,"all")))
+        self.assertNotIn("我误判了",str(self.group))
+        await self.call("run",task="discuss",seat=0,label="demo")
+        with self.assertRaisesRegex(ValueError,"上限"):
+            await self.call("post",text="超限")
+        await self.app.shutdown()
+        self.app=server.Talk(self.tmp.name)
+        self.assertEqual(len((await self.call())["state"]["lines"]),3)
+        await self.call("undoLine",confirm=True)
+        self.assertEqual(len((await self.call())["state"]["lines"]),2)
+        self.group["review_scope"]="outcome"
+        with self.assertRaises(ValueError):
+            await self.call("quote",task="discuss")
+        self.assertFalse((await self.call())["facts"]["table"])
+
+    async def test_stale_and_rollback(self):
+        self.group["presenter"]="sim"
+        async def late(*args,**kwargs):
+            self.app.rooms[self.mid]=dict(self.room)
+            return '{"points":[{"text":"迟到","refs":[1]}]}',(10,10)
+        with patch("providers.request",late),self.assertRaisesRegex(ValueError,"已丢弃"):
+            await self.call("run")
+        self.assertNotIn("迟到",str(self.room))
+        self.group["presenter"]="demo"
+        rev=self.group["revision"]
+        with patch("clubs.store",side_effect=RuntimeError),self.assertRaises(RuntimeError):
+            await self.call("run",task="learn",seat=1,label="demo")
+        self.assertEqual(self.group["revision"],rev)
+        self.assertNotIn("journals",self.group)
+        await self.app.shutdown()
+        self.app=server.Talk(self.tmp.name)
+        self.assertNotIn("journals",self.group)
+        self.assertFalse((await self.call())["state"])
+
     async def test_proof_and_budget(self):
         self.group["presenter"]="sim"
         await self.call("settings",options=dict(budget=0.000001))
