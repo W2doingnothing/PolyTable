@@ -23,6 +23,9 @@
 .wolfRing.speech{outline:2px solid var(--accent)}
 .identityFace:not(:empty){color:var(--accent);font-weight:bold}
 @container (max-width:590px){.many .quote .wolfOrder{display:none}}
+.wolfStill .wolfTable .wave i{animation:none}
+.wolfTable .seat.dead .face{opacity:.7}
+.wolfTable .seat.dead .nameplate{border-style:dashed}
 .wolfTable .log{position:relative;min-width:0}
 .wolfTable .loghead{padding:12px var(--gap)}
 .wolfTools{padding:8px var(--gap);border-bottom:1px solid var(--line);background:var(--paper)}
@@ -42,3 +45,12 @@
 .recapRow{white-space:normal;overflow-wrap:anywhere;text-align:left}
 dialog .wolfTools{padding:6px 0}
 @media(max-width:390px){.wolfTools .textbtn{padding:4px;font-size:11px}}
+#boardReport{border-radius:var(--round);background:var(--soft);padding:var(--gap);line-height:1.8}
+#boardReport b,#boardReport summary{color:var(--ink)}
+#boardReport summary{cursor:pointer}
+.wolfRisk{color:var(--danger)}
+@container(max-width:590px){
+ .wolfTable .quote{background:#0c192a99;border-radius:var(--round)}
+ .many .seatMeta{max-width:calc(100% - 40px)}
+ .wolfTable .seat.dead .nameplate{color:var(--ink)}
+}

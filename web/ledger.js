@@ -48,7 +48,8 @@ async function showExpenses(form){
 function roundEstimate(form,models){
  const out=+form.elements.output.value
  const cfg=form.elements.count?boardValues(form):null
- const calls=cfg?dayVolumes(cfg).total:3
+ const report=cfg?inspectBoard(form):null
+ const calls=report?report.calls:3
  const choices=new Set(models)
  for(const m of models)for(const label of m.backups||[]){
   const other=data.models.find(o=>o.label===label)
@@ -57,12 +58,14 @@ function roundEstimate(form,models){
  const price=(m,input,output)=>(m.input_price*input+m.output_price*Math.min(output,m.output_limit||out))*
   (m.currency==='USD'?m.cny_per_usd:1)/1e6
  const all=[...choices]
- const extra=calls>+form.elements.limit.value?'示例行动数已超过调用上限。':''
+ const extra=!cfg&&calls>+form.elements.limit.value?'示例行动数已超过调用上限。':''
  if(all.some(m=>m.input_price==null||m.output_price==null||m.currency==='USD'&&!m.cny_per_usd))
   return extra+'单价或汇率不完整，无法估算人民币金额。'
  const low=calls*Math.min(...all.map(m=>price(m,500,50)))
- const high=calls*Math.max(...all.map(m=>price(m,4000,out)))
+ const upper=Math.max(...all.map(m=>price(m,4000,out)))
+ const high=calls*upper
+ const extraPrice=report?'单次追加示例按较高价约 ¥'+upper.toFixed(5)+'，'+report.paid+' 名注册模型角色各复盘一次的示例约 ¥'+(report.paid*Math.max(...all.map(m=>price(m,4000,800)))).toFixed(5)+'。':''
  const gap=+form.elements.budget.value?high-Number(form.elements.budget.value):0
- return extra+'全模型首轮示例 ¥'+low.toFixed(5)+'–'+high.toFixed(5)+'（每步输入 500–4000、输出 50 至上限，按所选最低与最高价，不含重试和复盘）。'+
-  (gap>0?'较高情形超出本局预算 ¥'+gap.toFixed(5)+'。':'')+'实际用量可能更高。'
+ return extra+'首轮模型请求示例 ¥'+low.toFixed(5)+'–'+high.toFixed(5)+'（每步输入 500–4000、输出 50 至上限，按所选最低与最高价，不含重试和复盘）。'+
+  (gap>0?'较高情形超出本局预算 ¥'+gap.toFixed(5)+'。':'')+extraPrice+'实际用量可能更高。'
 }

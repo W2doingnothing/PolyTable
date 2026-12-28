@@ -4,15 +4,26 @@ const wolf=(()=>{
  const key='polytable-motion',reduce=matchMedia('(prefers-reduced-motion: reduce)')
  const modes={normal:'正常',fast:'快速',off:'关闭'}
  const beat={votes:600,seat:350,hold:640,fade:140,max:1500}
+ const batchLimit=4,compactLimit=3,arcWidth=660
  let lastStage='',lastModels=[],speedName='normal',scope='',seen=0,queue=[],timer,layer,current
  try{speedName=localStorage.getItem(key)||speedName}catch{}
  const rate=()=>reduce.matches||speedName==='off'?0:speedName==='fast'?2:1
+ function deal(){
+  const seats=document.querySelectorAll('.orbit .seat>button')
+  seats.forEach((el,i)=>animate(el,[{opacity:.35,transform:'scale(.88)'},{opacity:1,transform:'scale(1)'}],
+    beat.fade,Math.round(i*beat.seat/seats.length)))
+ }
+ function turnCard(){
+  const card=$('dialog .identityFace')
+  if(card)animate(card,[{transform:'rotateY(-90deg)',opacity:.2},{transform:'none',opacity:1}],beat.seat)
+ }
  function preferences(){
   popup('行动动效','<p class="small">仅本设备 · 系统减少动效优先</p><div class="row">'+
    Object.entries(modes).map(([v,name])=>bt('speed:'+v,name,'btn '+(speedName===v?'primary':'outline'),'','aria-pressed="'+(speedName===v)+'"')).join('')+'</div>')
  }
  function speed(v){
   speedName=v
+  document.body.classList.toggle('wolfStill',!rate())
   try{localStorage.setItem(key,v)}catch{}
   cancel()
   modal.close()
@@ -42,7 +53,7 @@ const wolf=(()=>{
   }
   const sorted=[...groups].sort((a,b)=>b[1].total-a[1].total||a[0]-b[0])
   const max=sorted[0]?.[1].total||1
-  const rows=compact?sorted.slice(0,3):sorted
+  const rows=compact?sorted.slice(0,compactLimit):sorted
   return '<section class="tally"><b>'+esc(e.phase)+' · 票型</b>'+rows.map(([target,{total,voters}])=>
    '<div class="tallyRow"><div class="spread"><b>'+(target<0?'弃票':(target+1)+' 号')+'</b><strong>'+
    (target<0?voters.length+' 人':total/2+' 票')+'</strong></div>'+
@@ -72,8 +83,8 @@ const wolf=(()=>{
   Object.assign(circle.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'})
   layer.append(circle)
   if(kind==='inspect'||kind==='shot')animate(circle,[{transform:'scale(1.28)',opacity:0},{transform:'scale(.88)',opacity:1}],beat.seat,delay)
-  else
-  animate(circle,kind==='reveal'?[{transform:'rotateY(90deg)'},{transform:'rotateY(0)'}]:
+  else if(kind==='blast')animate(circle,[{transform:'scale(1)',opacity:1},{transform:'scale(1.38)',opacity:0}],beat.seat,delay)
+  else animate(circle,kind==='reveal'?[{transform:'rotateY(90deg)'},{transform:'rotateY(0)'}]:
    [{transform:'scale(.82)',opacity:0},{transform:'scale(1.15)',opacity:1},{transform:'scale(1)'}],beat.seat,delay)
  }
  const icons={guard:'check',inspect:'eye',save:'spark',poison:'moon',choose:'swords',propose:'swords',elect:'spark',badge:'spark',shot:'swords',dawn:'moon',blast:'spark',finish:'check',direction:'arrow',reveal:'eye'}
@@ -89,7 +100,7 @@ const wolf=(()=>{
   const from=seatBox(c.source),to=seatBox(c.targets?.find(j=>j!==c.source))
   if(!from)return
   ring(c.source,c.kind)
-  if(!to||$('.theatre').clientWidth<660)return
+  if(!to||$('.theatre').clientWidth<arcWidth)return
   const x=from.left+from.width/2,y=from.top+from.height/2
   const u=to.left+to.width/2,v=to.top+to.height/2
   const bend=Math.abs(x-u)<from.width?(x>innerWidth/2?-1:1)*from.width:0
@@ -119,11 +130,19 @@ const wolf=(()=>{
   const banner=layer.firstChild
   Object.assign(banner.style,{left:box.left+box.width/2+'px',top:box.top+box.height/2+'px'})
   animate(banner,[{opacity:0},{opacity:1}],beat.fade)
+  if(kind==='badge'&&!targets.length)animate(banner.querySelector('svg'),[{transform:'scale(1)'},{transform:'rotate(-40deg) scale(.2)',opacity:0}],beat.seat)
+  if(kind==='finish')animate(banner,[{opacity:0,filter:'blur(4px)'},{opacity:1,filter:'none'}],beat.seat)
   for(const bar of banner.querySelectorAll('.tallyRow i'))animate(bar,[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],beat.votes)
   const c=e.cue
   if(c.source!=null)travel(c)
   targets.filter(i=>i!==c.source).forEach(i=>ring(i,kind,c.source!=null?beat.fade:0))
-  if(kind==='dawn')animate($('.night'),[{opacity:.4},{opacity:1}],beat.seat)
+  if(kind==='dawn')animate($('.night'),[{filter:'brightness(1.5)'},{filter:'brightness(1)'}],beat.seat)
+  if(['dawn','shot','blast','exile'].includes(kind)){
+   for(const index of targets){
+    const face=seatBox(index)&&document.querySelectorAll('.orbit .seat>button .face')[index]
+    if(face)animate(face,[{filter:'brightness(1.55)'},{filter:'brightness(1)'}],beat.seat)
+   }
+  }
   if(kind==='direction'&&c.order.length)ring(c.order[0],kind)
   if(['elect','badge'].includes(kind)&&targets.length){
    const badge=$('.sheriffMark')
@@ -132,6 +151,7 @@ const wolf=(()=>{
   timer=setTimeout(play,Math.min(beat.hold/rate(),beat.max/(queue.length+1)))
  }
  function sync(fresh){
+  document.body.classList.toggle('wolfStill',!rate())
   if(lobby||room?.mode!=='wolf'||!$('.theatre')||cursor!==null)return reset()
   const id=[room.id,data.access,room.my_seat,view,room.god].join('/')
   const count=room.events.length
@@ -147,7 +167,7 @@ const wolf=(()=>{
    cancel()
   }else if(count>seen){
    queue.push(...room.events.slice(seen).filter(e=>e.cue&&e.cue.kind!=='identity'))
-   if(queue.length>4)queue=queue.slice(-3)
+   if(queue.length>batchLimit)queue=queue.slice(-compactLimit)
    if(!current)play()
   }
   scope=id
@@ -159,5 +179,5 @@ const wolf=(()=>{
  })
  window.addEventListener('resize',cancel)
  reduce.addEventListener('change',cancel)
- return {text,reset,sync,preferences,speed,label,tally,order}
+ return {deal,turnCard,text,reset,sync,preferences,speed,label,tally,order}
 })()

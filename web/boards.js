@@ -70,3 +70,47 @@ async function saveBoard(){
  form.elements.savedBoard.value=name
  note('已保存板型')
 }
+
+// Role assignment is random. Split example actions by seat share, not by a guessed identity.
+function inspectBoard(form){
+ const cfg=boardValues(form),base=data.boards.find(b=>b.size===cfg.size)
+ const selected=Array.from(form.querySelectorAll('fieldset:not([disabled])'),f=>({
+  id:f.querySelector('[name^=cid]').value,model:f.querySelector('[name^=m]').value,
+  name:f.querySelector('[name^=name]').value.trim()
+ }))
+ const people=selected.filter(s=>s.model==='human').length
+ const demo=selected.filter(s=>s.model==='demo').length
+ const paid=selected.length-people-demo
+ const ids=selected.map(s=>s.id).filter(Boolean)
+ const missing=selected.filter(s=>!s.name||!s.model).length
+ const alerts=[]
+ if(missing)alerts.push('待补齐 '+missing+' 席')
+ const repeated=new Set(ids).size!==ids.length
+ if(repeated)alerts.push('同一角色不能重复入座')
+ form.elements.title.setCustomValidity(repeated?'请调整重复入座的角色':'')
+ if(cfg.size>12)alerts.push('实验人数，平衡性待实玩')
+ if(!cfg.gods.includes('预言家'))alerts.push('缺少查验能力')
+ if(cfg.gods.length+Number(!!cfg.special)>base.gods.length+1)alerts.push('特殊身份偏多')
+ if(Math.abs(cfg.wolves-base.wolves)>=2)alerts.push('狼队人数偏离推荐')
+ const {night,campaign,total}=dayVolumes(cfg)
+ const predicted=n=>Math.round(n*paid/cfg.size)
+ const calls=predicted(total),auto=Math.round(total*(cfg.size-people)/cfg.size)
+ const retries=Math.max(0,...data.models.filter(m=>selected.some(s=>s.model===m.label))
+   .map(m=>(m.retries||0)+(m.backups?.length||0)))
+ const cap=Number(form.elements.limit.value)
+ if(auto>cap)alerts.push('首日示例自动行动超出上限 '+(auto-cap)+' 次，含演练')
+ const seats=cfg.size+' 席 · 真人 '+people+' · 演练 '+demo+' · 注册模型 '+paid+' · 将新建角色 '+(selected.length-ids.length)
+ const summary='首日约 '+auto+' 次自动行动，预计模型请求 '+calls+' 次'
+ const split='夜间 '+predicted(night)+'、警选及方向 '+predicted(campaign)+'、发言和投票各 '+predicted(cfg.size-1)+'。按席位比例分别取整，合计可能有差异。'
+ const extra='放逐平票补述及复投约另加 '+predicted(cfg.size-1)+' 次。'+
+  (cfg.sheriff?'警选平票按两位候选补述另加约 '+predicted(2+cfg.size-Math.ceil(cfg.size/3))+' 次。':'')+
+  '猎人或狼王每次开枪判断可加 1 次。每步重试及备用最多另加 '+retries+' 次。独立复盘按需另计，每名注册模型角色一次。'
+ const last=cfg.size===data.boards[0].size?'快速局没有遗言。':'首夜与白天放逐可留遗言，连带出局、自爆及终局除外。'
+ return {seats,alerts,summary,split,extra,last,calls,paid,auto}
+}
+function boardReport(form){
+ const report=inspectBoard(form)
+ return '<b>'+esc(report.seats)+'</b><p>'+esc(report.last)+'</p>'+
+  (report.alerts.length?'<p class="wolfRisk" role="status">'+esc(report.alerts.join(' · '))+'</p>':'')+
+  '<details><summary>'+esc(report.summary)+'</summary><p>'+esc(report.split)+'</p><p>'+esc(report.extra)+'</p></details>'
+}

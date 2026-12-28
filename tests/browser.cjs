@@ -72,6 +72,10 @@ async function main(){
     await snap(p,'Board')
     await p.click('#board summary')
     await p.selectOption('[name=count]','18')
+    assert.match(await p.locator('#boardReport').innerText(),/实验人数/)
+    await p.selectOption('#create [name=m0]','human')
+    assert.match(await p.locator('#boardReport').innerText(),/真人 1 · 演练 17/)
+    await p.selectOption('#create [name=m0]','demo')
     await p.evaluate(()=>document.querySelectorAll('#create [name^=intro]').forEach((el,i)=>el.value='演练 '+i+' 号'))
     await p.click('#create [type=submit]')
     await p.waitForSelector('.seats18')
@@ -282,6 +286,14 @@ async function main(){
     await snap(p,'Create')
     const names=await p.locator('#create select[name=m0] option').allTextContents()
     assert(names.some(x=>x.includes('sample-a'))&&names.some(x=>x.includes('sample-b')))
+    await p.selectOption('#create select[name=m0]',{index:2})
+    const report=await p.evaluate(()=>inspectBoard(document.querySelector('#create')))
+    assert.equal(report.paid,1)
+    assert(report.calls>0&&report.calls<report.auto)
+    assert.match(await p.locator('#boardReport').innerText(),/注册模型 1/)
+    await p.locator('#boardReport summary').click()
+    assert.match(await p.locator('#boardReport').innerText(),/复投/)
+    await snap(p,'BudgetReview')
     await click(p,'close')
     // Seed compatibility rooms via the temporary service. No UI for new chat or debate.
     const legacy=mode=>p.evaluate(async mode=>{
@@ -503,6 +515,7 @@ async function main(){
     await tab.waitForSelector('#login')
     await click(p,'closeShare')
     await Promise.all(players.map(t=>t.close()))
+    await require("./wolfBrowser.cjs")(b,root)
     assert.deepEqual(errors,[])
     console.log('Desktop, LAN, room permissions, resync, control and layout checks OK')
   }finally{await b.close()}

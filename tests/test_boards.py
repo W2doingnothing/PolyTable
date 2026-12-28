@@ -26,7 +26,20 @@ def speeches(r):
         engine.accept(r,{"text":"参选。"})
 
 
-def paired(n, pairs, **flags):
+def varied(r,rng):
+    # The pack knows its own allies. Other seats sample legal options only.
+    actor=r["queue"][0]
+    choices=engine.nomination(r,actor)
+    if not choices:
+        return providers.rehearsal(r)
+    if actor in w.wolves(r) and r["stage"] in ("night","vote","revote"):
+        others=[j for j in choices if j and j-1 not in w.wolves(r)]
+        if others:
+            return {"target":min(others)}
+    return {"target":rng.choice(choices)}
+
+
+def paired(n, pairs, varied_choices=False, **flags):
     stats=Counter()
     for seed in range(pairs):
         for shift in (0,1):
@@ -35,8 +48,9 @@ def paired(n, pairs, **flags):
                 items[:]=items[shift:]+items[:shift]
             with patch("engine.secrets.SystemRandom.shuffle",shuffle):
                 r=engine.create(setup(n),board=dict(w.recommendation(n),**flags))
+            rng=random.Random(seed)
             while r["queue"] and r["step"]<500:
-                engine.accept(r,providers.rehearsal(r))
+                engine.accept(r,varied(r,rng) if varied_choices else providers.rehearsal(r))
             stats[r["result"] or "暂停"]+=1
             stats["轮"]+=r["turn"]
             stats["步"]+=r["step"]
@@ -47,6 +61,10 @@ class Boards(unittest.TestCase):
     def test_pairs(self):
         for n in range(6,19):
             self.assertFalse(paired(n,4)["暂停"],n)
+
+    def test_mixed_choices(self):
+        for n in (6,9,12,18):
+            self.assertFalse(paired(n,4,True)["暂停"],n)
 
     def test_rules(self):
         for flags in (dict(gods=[w.SEER]*4),dict(special=w.WHITE,explode=False),

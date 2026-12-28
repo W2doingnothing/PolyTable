@@ -65,3 +65,4 @@
 - growth.public_history 只读同房已结算公开战果。growth.review_team 以独立角色资料生成复盘，逐席核对版本、保存并去重。公开大厅提示不得包含私聊。
 - journal.cue 与 engine.visible 按受众给狼人杀事件追加可选的类型化事实。web/wolf.js 仅消费投影，web/wolf.css 复用暗色变量。tests/test_motion.py 和 tests/browser.cjs 验证保密、计票与播放。新增 JS 运行 node --check web/wolf.js。
 - web/wolfHistory.js 负责投影内的历史导航和本地标记，按可见事件编号定位，回看时拒绝用当前警徽或模型补空。
+- tests/wolfBrowser.cjs 由 tests/browser.cjs 调用，通过 tests/wolf_fixture.py 使用回环和独立临时库验证票表。tests/test_boards.py 提供离线座次配对试跑。不得用实盘验证或输出令牌。

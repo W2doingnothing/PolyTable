@@ -265,3 +265,37 @@ class Table(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e["price"]["fx"] for e in r["records"]],[7,8])
         self.assertEqual(r["step"],1)
         self.assertNotIn("meter",engine.public_room(r,"watch"))
+
+    async def test_potion_and_chain_reopen(self):
+        import werewolf as w
+        cfg=dict(setup(12),board=dict(w.recommendation(12),special=w.KING,sheriff=False))
+        with patch("engine.secrets.SystemRandom.shuffle"):
+            r=await self.match(cfg)
+        rid=r["id"]
+        for target in (7,7,7,7,1,12):
+            self.app.commit_turn(r,dict(target=target))
+        await self.cmd("model",model=dict(label="relay",protocol="openai",model="fixture",
+                      url="https://test.invalid",input_price=1,output_price=2))
+        for seat,target in ((6,1),(0,9)):
+            await self.reopen()
+            r=self.app.rooms[rid]
+            self.assertFalse(r["poison"])
+            self.assertEqual((r["stage"],r["queue"]),("shot",[seat]))
+            self.assertNotIn(10,r["alive"])
+            key=dict(id=rid,step=r["step"])
+            await self.cmd("bind",**key,seat=seat,model="relay",scope="once")
+            with patch("providers.request",return_value=(json.dumps(dict(target=target)),(9,2))) as request:
+                await self.cmd("step",**key)
+                await self.app.worker
+                request.assert_awaited_once()
+            self.assertEqual(r["seats"][seat]["model"],"demo")
+            with self.assertRaises(ValueError):
+                await self.cmd("step",**key)
+        await self.reopen()
+        r=self.app.rooms[rid]
+        self.assertEqual((r["calls"],len(r["records"])),(2,2))
+        self.assertAlmostEqual(r["cost"],.000026)
+        self.assertEqual(set(range(12))-set(r["alive"]),{0,6,8,10})
+        facts=[e["cue"]["kind"] for e in engine.visible(r,god=True) if "cue" in e]
+        self.assertEqual((facts.count("poison"),facts.count("shot")),(1,2))
+        self.assertNotIn("poison",str(engine.visible(r)))

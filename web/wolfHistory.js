@@ -59,14 +59,18 @@ const wolfHistory=(()=>{
  }
  function set(which,value){
   const el=$('.log .stream'),dialog=!!$('dialog[open] .wolfTools')
-  if(el)positions.set(key(),el.scrollTop)
+  const reader=dialog?$('dialog .wolfItems'):el
+  if(reader)positions.set(key(),reader.scrollTop)
   if(which==='tab')tab=value
   if(which==='date')date=value
   if(which==='author')authorId=value
   render(true)
   const target=$('.log .stream')
   if(target&&positions.has(key()))target.scrollTop=positions.get(key())
-  if(dialog)mobile()
+  if(dialog){
+   mobile()
+   if(positions.has(key()))$('dialog .wolfItems').scrollTop=positions.get(key())
+  }
   const root=dialog?modal:app
   root.querySelector(which==='tab'?'[data-act="wolfTab:'+value+'"]':'[data-wolf="'+which+'"]')?.focus({preventScroll:true})
  }
